@@ -420,7 +420,7 @@ def run_application():
     # 7. Xác thực Giấy phép (Hardware Key License) TRƯỚC KHI chạy luồng nền hoặc giao diện
     try:
         if splash:
-            splash.update_status("Đang xác thực bản quyền phần mềm...", "Kiểm tra USB Hardware Key...", 75)
+            splash.update_status("Đang xác thực bản quyền phần mềm...", "Kiểm tra USB Hardware Key...", 72)
         license_ok = check_license(main_core)
         if not license_ok:
             write_crash_log("STEP 4d: License verification denied or cancelled - exiting cleanly")
@@ -441,7 +441,7 @@ def run_application():
     # 8. Khởi động luồng giám sát tín hiệu nền CoreWorker (CHỈ DUY NHẤT 1 LẦN)
     try:
         if splash:
-            splash.update_status("Đang khởi động giám sát tín hiệu nền...", "Kích hoạt luồng CoreWorker & Watchdog...", 82)
+            splash.update_status("Đang khởi động giám sát tín hiệu nền...", "Kích hoạt luồng CoreWorker & Watchdog...", 75)
         main_core.start_monitoring()
         write_crash_log("STEP 5: CoreWorker monitoring started")
     except Exception:
@@ -453,7 +453,7 @@ def run_application():
     # 9. Khởi tạo cửa sổ chính và giao diện
     try:
         if splash:
-            splash.update_status("Đang khởi tạo giao diện điều khiển...", "Chuẩn bị màn hình chính...", 88)
+            splash.update_status("Đang khởi tạo giao diện điều khiển...", "Chuẩn bị màn hình chính...", 78)
         window = VisionMainWindow()
         write_crash_log("STEP 6: VisionMainWindow created")
     except Exception:
@@ -476,7 +476,7 @@ def run_application():
     # 11. Khởi tạo màn hình chờ động (radar) và cấu hình Pyuic5 / module_3
     try:
         if splash:
-            splash.update_status("Đang nạp cấu hình hiển thị và mô hình AI...", "Khởi tạo thiết bị đồ họa và Workspace...", 95)
+            splash.update_status("Đang nạp cấu hình hiển thị và mô hình AI...", "Khởi tạo thiết bị đồ họa, Camera và Workspace...", 80)
         main_thread_instance.setup_home_screen(window.ui.graphicsView)
         main_thread_instance.init_Pyuic5()
         write_crash_log("STEP 8: Home screen animation and Pyuic5 initialized")

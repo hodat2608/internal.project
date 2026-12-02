@@ -36,12 +36,13 @@ class TaskTypeCard(QtWidgets.QFrame):
         title_col.setSpacing(2)
 
         lbl_title = QtWidgets.QLabel(title)
-        lbl_title.setStyleSheet("font-size: 15px; font-weight: bold; color: #0f172a; border: none; background: transparent;")
+        lbl_title.setStyleSheet("font-family: 'Segoe UI'; font-size: 11pt; font-weight: bold; color: #0f172a; border: none; background: transparent;")
         title_col.addWidget(lbl_title)
 
         lbl_tag = QtWidgets.QLabel(tag)
         lbl_tag.setStyleSheet(f"""
-            font-size: 11px;
+            font-family: 'Segoe UI';
+            font-size: 10pt;
             font-weight: 600;
             color: {tag_color};
             background: #f1f5f9;
@@ -49,7 +50,7 @@ class TaskTypeCard(QtWidgets.QFrame):
             border-radius: 4px;
             border: none;
         """)
-        lbl_tag.setFixedHeight(20)
+        lbl_tag.setFixedHeight(22)
         title_col.addWidget(lbl_tag)
 
         header_layout.addLayout(title_col)
@@ -63,7 +64,7 @@ class TaskTypeCard(QtWidgets.QFrame):
         for line in desc_lines:
             lbl_desc = QtWidgets.QLabel(f"• {line}")
             lbl_desc.setWordWrap(True)
-            lbl_desc.setStyleSheet("font-size: 12px; color: #475569; line-height: 1.4; border: none; background: transparent;")
+            lbl_desc.setStyleSheet("font-family: 'Segoe UI'; font-size: 10pt; color: #475569; line-height: 1.4; border: none; background: transparent;")
             layout.addWidget(lbl_desc)
 
         layout.addStretch()
@@ -75,8 +76,9 @@ class TaskTypeCard(QtWidgets.QFrame):
             QPushButton {{
                 background-color: #077500;
                 color: #FFFFFF;
+                font-family: 'Segoe UI';
                 font-weight: 600;
-                font-size: 12px;
+                font-size: 10pt;
                 border: none;
                 border-radius: 6px;
                 padding: 8px 14px;
@@ -117,13 +119,24 @@ class TaskTypeSelectorDialog(QtWidgets.QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Chọn Loại Tác Vụ Mới (New Task Type)")
+        self.setFont(QtGui.QFont("Segoe UI", 10))
         self.resize(1080, 560)
         self.setMinimumSize(980, 520)
         self.setModal(True)
         self.selected_type = 'RELATION_COORDINATE'
 
         # Nền tổng thể hơi xám nhẹ (#f8fafc) để làm nổi bật Card trắng (#ffffff) mà không cần viền
-        self.setStyleSheet("QDialog { background-color: #f8fafc; border: none; }")
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #f8fafc;
+                border: none;
+                font-family: 'Segoe UI', Arial, sans-serif;
+                font-size: 10pt;
+            }
+            QLabel, QPushButton {
+                font-family: 'Segoe UI', Arial, sans-serif;
+            }
+        """)
 
         self._init_ui()
 
@@ -136,13 +149,13 @@ class TaskTypeSelectorDialog(QtWidgets.QDialog):
         title_box = QtWidgets.QVBoxLayout()
         title_box.setSpacing(4)
         lbl_main = QtWidgets.QLabel("CHỌN LOẠI KIỂM TRA CHO TASK MỚI")
-        lbl_main.setStyleSheet("font-size: 16px; font-weight: bold; color: #1e293b; border: none;")
+        lbl_main.setStyleSheet("font-family: 'Segoe UI'; font-size: 13pt; font-weight: bold; color: #1e293b; border: none;")
         title_box.addWidget(lbl_main)
 
         lbl_sub = QtWidgets.QLabel(
             "Vui lòng chọn loại tác vụ kiểm tra phù hợp với yêu cầu thực tế của sản phẩm trên dây chuyền:"
         )
-        lbl_sub.setStyleSheet("font-size: 12px; color: #64748b; border: none;")
+        lbl_sub.setStyleSheet("font-family: 'Segoe UI'; font-size: 10pt; color: #64748b; border: none;")
         title_box.addWidget(lbl_sub)
         main_layout.addLayout(title_box)
 
@@ -160,7 +173,7 @@ class TaskTypeSelectorDialog(QtWidgets.QDialog):
             desc_lines=[
                 "Kiểm tra kích thước, khoảng cách tâm, khoảng cách mép giữa các nhãn.",
                 "Toán tử so sánh: >, <, ==, IN_RANGE, INSIDE, OVERLAP, v.v.",
-                "Phán định ngay trên từng khung hình ảnh riêng lẻ."
+                "Phán định ngay trên từng khung Model độc lập ."
             ],
             parent=self
         )
@@ -172,13 +185,13 @@ class TaskTypeSelectorDialog(QtWidgets.QDialog):
             task_type='ROI_ZONE_INSPECTION',
             icon_str="🖼️",
             title="ROI Zone Inspector",
-            tag="Đơn Model / Khoanh Vùng & Vùng Che",
+            tag="Đơn Model / Khoanh Vùng Đa Đối Tượng",
             tag_color="#0284c7",
             desc_lines=[
-                "Khoanh vùng đa vùng (Multi-Zone ROI) độc lập cho từng góc chụp của Model.",
-                "🟢 Inspection Zone: Bắt lỗi nếu nhãn mục tiêu xuất hiện trong vùng.",
-                "🔴 Mask Zone: Triệt tiêu phản xạ, bóng lóa, viền khuôn gá.",
-                "🔵 Presence Zone: Bắt buộc phải có linh kiện (≥ số lượng tối thiểu)."
+                "Khoanh vùng đa vùng đối tượng(Multi-Zone Object ROI) độc lập cho từng của Model.",
+                "🟢 Inspection Zone: Bắt lỗi nếu nhãn mục tiêu xuất hiện trong vùng kiểm tra đối tượng.",
+                "🔴 Mask Zone: Khoanh vùng cho đối tượng không kiểm tra.",
+                "🔵 Presence Zone: Bắt buộc phải có số lượng đối tượng trong vùng kiểm tra (≥ số lượng tối thiểu)."
             ],
             parent=self
         )
@@ -193,7 +206,7 @@ class TaskTypeSelectorDialog(QtWidgets.QDialog):
             tag="Đa Ảnh / Chu Kỳ Liên Model",
             tag_color="#7c3aed",
             desc_lines=[
-                "Tổng hợp phế phẩm liên ảnh trong chu kỳ đa shot (Ví dụ: NG ≥ 2 lần trong 5 ảnh mới phán định NG).",
+                "Tổng hợp đối tượng liên ảnh trong chu kỳ đa shot",
                 "Liên kết tất cả các Tab Model tương ứng với từng shot chụp của Camera.",
                 "Phán định theo tổ hợp shot chỉ định hoặc chuỗi lỗi liên tiếp.",
                 "Đồng bộ chu kỳ tự động theo tín hiệu counter từ hệ thống."

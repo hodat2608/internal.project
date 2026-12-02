@@ -1437,6 +1437,7 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
 
         title_suffix = f" [Model ID: {self.model_id}]" if self.model_id else ""
         self.setWindowTitle(f"Geometric Task Editor-{title_suffix}")
+        self.setFont(QFont("Segoe UI", 10))
         self.resize(1200, 920)
 
         self.setWindowFlags(
@@ -1619,7 +1620,7 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
         vlayout_rule.addLayout(layout_scope)
 
         self.lbl_scope_hint = QtWidgets.QLabel()
-        self.lbl_scope_hint.setStyleSheet("color: #2563eb; font-size: 12px; font-style: italic; margin-bottom: 2px;")
+        self.lbl_scope_hint.setStyleSheet("color: #2563eb; font-size: 10pt; font-style: italic; margin-bottom: 2px;")
         self.lbl_scope_hint.setWordWrap(True)
         vlayout_rule.addWidget(self.lbl_scope_hint)
 

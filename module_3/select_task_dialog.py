@@ -26,15 +26,19 @@ class SelectTaskForLabelsDialog(QtWidgets.QDialog):
         self.tasks: List[Dict[str, Any]] = []
 
         self.setWindowTitle("Thêm Nhãn vào Task Calculator")
+        self.setFont(QtGui.QFont("Segoe UI", 10))
         self.resize(500, 320)
         self.setStyleSheet("""
             QDialog {
                 background-color: #1e1e2e;
                 color: #cdd6f4;
                 font-family: 'Segoe UI', Arial, sans-serif;
+                font-size: 10pt;
             }
             QLabel {
                 color: #cdd6f4;
+                font-family: 'Segoe UI', Arial, sans-serif;
+                font-size: 10pt;
             }
             QComboBox, QLineEdit {
                 background-color: #313244;
@@ -42,7 +46,7 @@ class SelectTaskForLabelsDialog(QtWidgets.QDialog):
                 border-radius: 6px;
                 padding: 6px 10px;
                 color: #ffffff;
-                font-size: 13px;
+                font-size: 10pt;
             }
             QPushButton {
                 background-color: #313244;
@@ -51,6 +55,7 @@ class SelectTaskForLabelsDialog(QtWidgets.QDialog):
                 padding: 7px 15px;
                 color: #cdd6f4;
                 font-weight: bold;
+                font-size: 10pt;
             }
             QPushButton:hover {
                 background-color: #45475a;
@@ -66,7 +71,7 @@ class SelectTaskForLabelsDialog(QtWidgets.QDialog):
             }
             QRadioButton {
                 color: #cdd6f4;
-                font-size: 13px;
+                font-size: 10pt;
                 spacing: 8px;
             }
             QRadioButton::indicator {
@@ -85,7 +90,7 @@ class SelectTaskForLabelsDialog(QtWidgets.QDialog):
 
         # Header info: Nhãn đã chọn
         lbl_header = QtWidgets.QLabel("🏷️ <b>Các nhãn đang được chọn từ bảng:</b>")
-        lbl_header.setStyleSheet("font-size: 14px; color: #89b4fa;")
+        lbl_header.setStyleSheet("font-family: 'Segoe UI'; font-size: 11pt; font-weight: bold; color: #89b4fa;")
         layout.addWidget(lbl_header)
 
         tags_frame = QtWidgets.QFrame()

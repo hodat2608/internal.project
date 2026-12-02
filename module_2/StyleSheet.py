@@ -13,7 +13,11 @@ from PyQt5.QtGui import (
     QColor, QPainter, QLinearGradient, QBrush,
     QPen, QPixmap, QCursor
 )
-from typing import Final, Any, Optional, Dict
+try:
+    from typing import Final, Any, Optional, Dict
+except ImportError:
+    from typing import Any, Optional, Dict
+    Final = Any
 # ─────────────────────────────────────────────
 #  THEME FILE
 # ─────────────────────────────────────────────
@@ -1318,7 +1322,7 @@ CellSliderPopup_style = """
 # ─────────────────────────────────────────────────────────────────────────────
 # CẤU HÌNH BỘ ĐIỀU KHIỂN SLIDER CHO CÁC CỘT THÔNG SỐ (TỪ QTY ĐẾN CONFIDENCE)
 # ─────────────────────────────────────────────────────────────────────────────
-SLIDER_COLUMN_CONFIGS: Final[dict[str, dict[str, Any]]] = {
+SLIDER_COLUMN_CONFIGS = {
     "Qty": {
         "min": 1,
         "max": 100,
@@ -1485,8 +1489,8 @@ lbl_value_style = """
 
 show_table_context_menu_style = """
             QMenu {
-                background-color: #313244;
-                color: #cdd6f4;
+                background-color: #f8fafc;
+                color: black;
                 border: 1px solid #45475a;
                 border-radius: 6px;
                 padding: 4px;
@@ -1619,6 +1623,7 @@ TaskRuleEditorDialog_Style = """
                 background-color: #f1f5f9;
                 color: #1e293b;
                 font-family: 'Segoe UI', Arial, sans-serif;
+                font-size: 10pt;
             }
             QGroupBox {
                 background-color: #F0F9FF;
@@ -1627,7 +1632,7 @@ TaskRuleEditorDialog_Style = """
                 margin-top: 14px;
                 padding-top: 16px;
                 font-weight: bold;
-                font-size: 13px;
+                font-size: 10pt;
                 color: #0f172a;
             }
             QGroupBox::title {
@@ -1641,7 +1646,7 @@ TaskRuleEditorDialog_Style = """
             }
             QLabel {
                 color: #334155;
-                font-size: 13px;
+                font-size: 10pt;
                 font-weight: 500;
             }
             QLineEdit, QSpinBox, QDoubleSpinBox {
@@ -1650,7 +1655,7 @@ TaskRuleEditorDialog_Style = """
                 border-radius: 6px;
                 padding: 6px 10px;
                 color: #0f172a;
-                font-size: 13px;
+                font-size: 10pt;
             }
             QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {
                 border: 1.5px solid #2563eb;
@@ -1664,7 +1669,7 @@ TaskRuleEditorDialog_Style = """
                 border-radius: 6px;
                 padding: 6px 10px;
                 color: #0f172a;
-                font-size: 13px;
+                font-size: 10pt;
                 font-weight: 500;
             }
             QComboBox:hover {
@@ -2158,6 +2163,7 @@ TaskWorkspaceDialog_style = """
                 background-color: #F0F9FF;
                 color: #0f172a;
                 font-family: 'Segoe UI', Arial, sans-serif;
+                font-size: 10pt;
             }
             QGroupBox {
                 background-color: #F0F9FF;
@@ -2166,6 +2172,7 @@ TaskWorkspaceDialog_style = """
                 margin-top: 12px;
                 padding-top: 14px;
                 font-weight: bold;
+                font-size: 10pt;
                 color: #0f172a;
             }
             QGroupBox::title {
@@ -2177,6 +2184,7 @@ TaskWorkspaceDialog_style = """
             }
             QLabel {
                 color: #334155;
+                font-size: 10pt;
             }
             QPushButton {
                 background-color: #ffffff;
@@ -2185,7 +2193,7 @@ TaskWorkspaceDialog_style = """
                 padding: 7px 15px;
                 color: #334155;
                 font-weight: bold;
-                font-size: 13px;
+                font-size: 10pt;
             }
             QPushButton:hover {
                 background-color: #f8fafc;
@@ -2231,7 +2239,7 @@ TaskWorkspaceDialog_style = """
                 gridline-color: #e2e8f0;
                 color: #0f172a;
                 border-radius: 8px;
-                font-size: 13px;
+                font-size: 10pt;
                 selection-background-color: #dbeafe;
                 selection-color: #1e40af;
             }
@@ -2250,7 +2258,7 @@ TaskWorkspaceDialog_style = """
                 padding: 8px 6px;
                 border: 1px solid #e2e8f0;
                 font-weight: bold;
-                font-size: 13px;
+                font-size: 10pt;
             }
         """
 

@@ -592,37 +592,48 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         self.cursor = cursor
         self.connection = connection
 
-        self.setWindowTitle(f"🖼️ Cấu Hình Khoanh Vùng ROI & Vùng Che - Model {self.model_id}")
-        self.resize(1300, 750)
-        self.setMinimumSize(1300, 750)
+        self.setWindowTitle(f"🖼️ ROI & Masking Configuration - Model {self.model_id}")
+        self.setFont(QFont("Segoe UI", 10))
+        self.resize(1450, 900)
+        self.setMinimumSize(1380, 850)
 
         self._updating_form = False
         self._init_ui()
         self._load_data_to_form()
 
     def _init_ui(self):
+        self.setStyleSheet("""
+            QDialog {
+                font-family: 'Segoe UI', Arial, sans-serif;
+                font-size: 10pt;
+            }
+            QLabel, QLineEdit, QComboBox, QSpinBox, QCheckBox, QPushButton, QTableWidget, QGroupBox {
+                font-family: 'Segoe UI', Arial, sans-serif;
+                font-size: 10pt;
+            }
+        """)
         main_layout = QtWidgets.QVBoxLayout(self)
         main_layout.setContentsMargins(16, 14, 16, 14)
         main_layout.setSpacing(12)
 
         # Header Bar
         header_layout = QtWidgets.QHBoxLayout()
-        header_title = QtWidgets.QLabel("🖼️ ROI ZONE INSPECTOR (KHOANH VÙNG ROI & VÙNG CHE ĐA VÙNG)")
+        header_title = QtWidgets.QLabel("🖼️ ROI ZONE INSPECTOR")
         header_title.setFont(QFont("Segoe UI", 13, QFont.Bold))
         header_title.setStyleSheet("color: #0f172a;")
         header_layout.addWidget(header_title)
 
         header_layout.addStretch()
 
-        badge_scope = QtWidgets.QLabel(f"Camera: {self.camera_id} | Tab Model: {self.model_id} (Góc Chụp Riêng Biệt)")
-        badge_scope.setToolTip("Task ROI này hoạt động độc lập cho riêng Model/Góc chụp này, không làm ảnh hưởng đến các góc chụp khác.")
+        badge_scope = QtWidgets.QLabel(f"Camera ID: {self.camera_id} | Model ID: {self.model_id}")
+        badge_scope.setToolTip("TASK ROI ZONE INSPECTOR này hoạt động độc lập trên từng Model")
         badge_scope.setStyleSheet("""
             background-color: #e0f2fe;
             color: #0369a1;
             font-weight: bold;
             padding: 4px 10px;
             border-radius: 6px;
-            font-size: 11px;
+            font-size: 10pt;
         """)
         header_layout.addWidget(badge_scope)
         main_layout.addLayout(header_layout)
@@ -632,7 +643,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         body_layout.setSpacing(16)
 
         # ------------------- CỘT TRÁI: Multi-Zone Canvas & Tools -------------------
-        left_box = QtWidgets.QGroupBox("🎨 Khung Vẽ Vùng ROI Trực Quan (Interactive Multi-Zone Canvas)")
+        left_box = QtWidgets.QGroupBox("🎨 Interactive Multi-Zone Canvas")
         left_box.setStyleSheet("""
             QGroupBox {
                 font-weight: bold;
@@ -664,7 +675,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 border: 1px solid #cbd5e1;
                 border-radius: 4px;
                 padding: 6px 10px;
-                font-size: 11px;
+                font-size: 10pt;
                 font-weight: 600;
             }
             QPushButton:hover { background-color: #e2e8f0; }
@@ -681,7 +692,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 border: 1px solid #a7f3d0;
                 border-radius: 4px;
                 padding: 6px 10px;
-                font-size: 11px;
+                font-size: 10pt;
                 font-weight: 600;
             }
             QPushButton:hover { background-color: #d1fae5; }
@@ -698,7 +709,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 border: 1px solid #fca5a5;
                 border-radius: 4px;
                 padding: 6px 10px;
-                font-size: 11px;
+                font-size: 10pt;
                 font-weight: 600;
             }
             QPushButton:hover { background-color: #fecaca; }
@@ -715,7 +726,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 border: 1px solid #cbd5e1;
                 border-radius: 4px;
                 padding: 6px 8px;
-                font-size: 11px;
+                font-size: 10pt;
             }
             QPushButton:hover { background-color: #f1f5f9; color: #0f172a; }
         """)
@@ -733,17 +744,19 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
         # Bottom Info Bar for Canvas
         self.lbl_canvas_status = QtWidgets.QLabel("💡 Mẹo: Kéo chuột trên canvas để vẽ vùng mới. Bấm vào vùng để di chuyển hoặc kéo 8 điểm góc để co giãn.")
-        self.lbl_canvas_status.setStyleSheet("font-size: 11px; color: #64748b;")
+        self.lbl_canvas_status.setStyleSheet("font-size: 10pt; color: #64748b;")
         left_layout.addWidget(self.lbl_canvas_status)
 
-        body_layout.addWidget(left_box, 6)
+        body_layout.addWidget(left_box, 5)
 
         # ------------------- CỘT PHẢI: Danh Sách Vùng & Cấu Hình PLC -------------------
         right_scroll = QtWidgets.QScrollArea()
         right_scroll.setWidgetResizable(True)
         right_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        right_scroll.setMinimumWidth(680)
 
         right_widget = QtWidgets.QWidget()
+        right_widget.setMinimumWidth(660)
         right_layout = QtWidgets.QVBoxLayout(right_widget)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(10)
@@ -758,14 +771,14 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         self.txt_task_name.setPlaceholderText(f"Ví dụ: Kiem_Tra_ROI_Model_{self.model_id}")
         layout_info.addRow("Tên Task:", self.txt_task_name)
 
-        self.chk_task_enabled = QtWidgets.QCheckBox("Kích hoạt hoạt động [✓]")
+        self.chk_task_enabled = QtWidgets.QCheckBox("Enable [✓]")
         self.chk_task_enabled.setChecked(True)
         layout_info.addRow("Trạng Thái:", self.chk_task_enabled)
 
         right_layout.addWidget(grp_info)
 
         # 2. Chi tiết Vùng ROI được chọn
-        grp_zone_detail = QtWidgets.QGroupBox("🎯 2. Chi Tiết Vùng ROI Được Chọn")
+        grp_zone_detail = QtWidgets.QGroupBox("🎯 2. Bảng Chi Tiết Vùng ROI Được Chọn")
         grp_zone_detail.setStyleSheet(left_box.styleSheet())
         layout_zd = QtWidgets.QFormLayout(grp_zone_detail)
         layout_zd.setSpacing(8)
@@ -773,10 +786,58 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         # Bảng danh sách các vùng
         self.table_zones = QtWidgets.QTableWidget(0, 5)
         self.table_zones.setHorizontalHeaderLabels(["Tên Vùng", "Loại Vùng", "Nhãn Áp Dụng", "Bám Nhãn", "Tọa Độ"])
-        self.table_zones.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
         self.table_zones.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.table_zones.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
-        self.table_zones.setFixedHeight(120)
+        self.table_zones.setAlternatingRowColors(True)
+        self.table_zones.verticalHeader().setVisible(False)
+        self.table_zones.verticalHeader().setDefaultSectionSize(28)
+        self.table_zones.setFixedHeight(140)
+        self.table_zones.setMinimumWidth(650)
+
+        header_tz = self.table_zones.horizontalHeader()
+        header_tz.setDefaultAlignment(Qt.AlignCenter)
+        header_tz.setMinimumSectionSize(90)
+        header_tz.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+        header_tz.setSectionResizeMode(1, QtWidgets.QHeaderView.Interactive)
+        header_tz.setSectionResizeMode(2, QtWidgets.QHeaderView.Interactive)
+        header_tz.setSectionResizeMode(3, QtWidgets.QHeaderView.Interactive)
+        header_tz.setSectionResizeMode(4, QtWidgets.QHeaderView.Interactive)
+        self.table_zones.setColumnWidth(0, 130)
+        self.table_zones.setColumnWidth(1, 135)
+        self.table_zones.setColumnWidth(2, 120)
+        self.table_zones.setColumnWidth(3, 115)
+        self.table_zones.setColumnWidth(4, 170)
+
+        self.table_zones.setStyleSheet("""
+            QTableWidget {
+                background-color: #ffffff;
+                alternate-background-color: #f8fafc;
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+                gridline-color: #e2e8f0;
+                font-size: 10pt;
+                color: #0f172a;
+            }
+            QTableWidget::item {
+                padding: 4px 10px;
+                border: none;
+            }
+            QTableWidget::item:selected {
+                background-color: #e0f2fe;
+                color: #0369a1;
+                font-weight: 600;
+            }
+            QHeaderView::section {
+                background-color: #f1f5f9;
+                color: #334155;
+                font-weight: 700;
+                font-size: 10pt;
+                padding: 6px 10px;
+                border: none;
+                border-right: 1px solid #cbd5e1;
+                border-bottom: 1px solid #cbd5e1;
+            }
+        """)
         self.table_zones.itemSelectionChanged.connect(self._on_table_zone_selection_changed)
         layout_zd.addRow(self.table_zones)
 
@@ -786,9 +847,9 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
         self.combo_zone_type = QtWidgets.QComboBox()
         self.combo_zone_type.addItems([
-            "🟢 INSPECTION (Vùng Kiểm Tra Bắt Lỗi)",
-            "🔴 EXCLUSION (Vùng Che / Bỏ Qua Nhiễu)",
-            "🔵 PRESENCE (Vùng Kiểm Tra Hiện Diện)"
+            "🟢 INSPECTION",
+            "🔴 EXCLUSION",
+            "🔵 PRESENCE"
         ])
         self.combo_zone_type.currentIndexChanged.connect(self._on_zone_type_changed)
         layout_zd.addRow("Loại Vùng:", self.combo_zone_type)
@@ -833,7 +894,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             border-left: 3px solid #10b981;
             color: #334155;
             padding: 6px 8px;
-            font-size: 11px;
+            font-size: 10pt;
             border-radius: 0 4px 4px 0;
         """)
         layout_zd.addRow(self.lbl_zone_hint)
@@ -888,7 +949,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         # Bottom Buttons Bar
         bottom_layout = QtWidgets.QHBoxLayout()
         lbl_guide = QtWidgets.QLabel("💡 Gợi ý: Mỗi tab Model đại diện cho một góc chụp riêng. Cấu hình ROI sẽ chỉ áp dụng cho riêng Model này.")
-        lbl_guide.setStyleSheet("color: #64748b; font-size: 11px;")
+        lbl_guide.setStyleSheet("color: #64748b; font-size: 10pt;")
         bottom_layout.addWidget(lbl_guide)
 
         bottom_layout.addStretch()
@@ -902,6 +963,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 border: 1px solid #cbd5e1;
                 border-radius: 6px;
                 font-weight: 600;
+                font-size: 10pt;
             }
             QPushButton:hover { background-color: #e2e8f0; color: #0f172a; }
         """)
@@ -917,7 +979,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 border: none;
                 border-radius: 6px;
                 font-weight: bold;
-                font-size: 13px;
+                font-size: 10pt;
             }
             QPushButton:hover { background-color: #0369a1; }
         """)
@@ -981,17 +1043,33 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         self.table_zones.setRowCount(len(zones))
         for row, z in enumerate(zones):
             item_name = QtWidgets.QTableWidgetItem(z.get('name', ''))
-            item_type = QtWidgets.QTableWidgetItem(z.get('zone_type', 'INSPECTION'))
-            item_lbl = QtWidgets.QTableWidgetItem(z.get('target_label', 'ALL'))
+            item_name.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+
+            z_type = z.get('zone_type', 'INSPECTION')
+            if z_type == 'INSPECTION':
+                type_display = "🟢 INSPECTION"
+            elif z_type == 'EXCLUSION':
+                type_display = "🔴 EXCLUSION"
+            elif z_type == 'PRESENCE':
+                type_display = "🔵 PRESENCE"
+            else:
+                type_display = str(z_type)
+            item_type = QtWidgets.QTableWidgetItem(type_display)
+            item_type.setTextAlignment(Qt.AlignCenter)
+
+            item_lbl = QtWidgets.QTableWidgetItem(str(z.get('target_label', 'ALL')))
+            item_lbl.setTextAlignment(Qt.AlignCenter)
 
             is_follow = bool(z.get('follow_label_enabled', False))
             anchor = str(z.get('anchor_label') or '')
             follow_text = f"🎯 {anchor}" if is_follow and anchor else ("🎯 Có" if is_follow else "— Cố định")
             item_follow = QtWidgets.QTableWidgetItem(follow_text)
+            item_follow.setTextAlignment(Qt.AlignCenter)
 
             rect = z.get('rect', [0, 0, 1, 1])
             coord_str = f"[{rect[0]:.2f}, {rect[1]:.2f}, {rect[2]:.2f}, {rect[3]:.2f}]"
             item_coord = QtWidgets.QTableWidgetItem(coord_str)
+            item_coord.setTextAlignment(Qt.AlignCenter)
 
             self.table_zones.setItem(row, 0, item_name)
             self.table_zones.setItem(row, 1, item_type)
@@ -1086,16 +1164,16 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
         if idx == 0:  # INSPECTION
             self.spin_min_count.setEnabled(False)
-            self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #10b981; color: #334155; padding: 6px 8px; font-size: 11px;")
-            self.lbl_zone_hint.setText(f"👉 <b>🟢 Vùng Kiểm Tra Bắt Lỗi (Inspection){anchor_text}:</b> Vùng này được highlight sáng rõ (ngoài vùng bị làm đen mờ). Bất kỳ phế phẩm nào xuất hiện bên trong sẽ kích hoạt lỗi <b>NG</b>.")
+            self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #10b981; color: #334155; padding: 6px 8px; font-size: 10pt;")
+            self.lbl_zone_hint.setText(f"👉 <b>🟢 Vùng Kiểm Tra Lỗi (Inspection){anchor_text}:</b> Bất kỳ đối tượng (object) nào xuất hiện bên trong vùng ROI sẽ kích hoạt lỗi <b>NG</b>.")
         elif idx == 1:  # EXCLUSION
             self.spin_min_count.setEnabled(False)
-            self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #ef4444; color: #334155; padding: 6px 8px; font-size: 11px;")
-            self.lbl_zone_hint.setText(f"👉 <b>🔴 Vùng Che Bỏ Qua (Mask){anchor_text}:</b> Vùng này bị làm đen mờ (che). Mọi phế phẩm phát hiện bên trong vùng này sẽ bị <b>bỏ qua (Mask)</b> để triệt tiêu bóng lóa hoặc mép khuôn.")
+            self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #ef4444; color: #334155; padding: 6px 8px; font-size: 10pt;")
+            self.lbl_zone_hint.setText(f"👉 <b>🔴 Vùng Bỏ Qua Lỗi (Mask){anchor_text}:</b> Bất kỳ đối tượng (object) nào xuất hiện bên trong vùng ROI sẽ bị bỏ qua</b>.")
         else:  # PRESENCE
             self.spin_min_count.setEnabled(True)
-            self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #3b82f6; color: #334155; padding: 6px 8px; font-size: 11px;")
-            self.lbl_zone_hint.setText(f"👉 <b>🔵 Vùng Hiện Diện Linh Kiện (Presence){anchor_text}:</b> Vùng này được highlight sáng rõ. Bắt buộc phải có linh kiện xuất hiện bên trong (≥ số lượng tối thiểu), nếu thiếu sẽ phán định <b>NG</b>.")
+            self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #3b82f6; color: #334155; padding: 6px 8px; font-size: 10pt;")
+            self.lbl_zone_hint.setText(f"👉 <b>🔵 Vùng Hiện Diện Đối Tượng (Presence){anchor_text}:</b> Bắt buộc phải có đối tượng (object) xuất hiện bên trong (≥ số lượng tối thiểu), nếu thiếu sẽ phán định <b>NG</b>.")
 
         if not self._updating_form:
             self._on_zone_field_changed()

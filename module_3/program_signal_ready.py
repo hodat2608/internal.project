@@ -542,8 +542,8 @@ class ProgramSignalReadyManager:
         header_frame.setMaximumHeight(34)
         header_frame.setStyleSheet("""
             QFrame#header_program_signal_ready {
-                background-color: #F7FFFD;
-                border: 1px solid #F7FFFD;
+                background-color: #BFD8D3;
+                border: 1px solid #c8c8c8;
                 border-radius: 5px;
             }
             QLabel {

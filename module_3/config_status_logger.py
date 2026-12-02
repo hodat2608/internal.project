@@ -226,19 +226,30 @@ class PLCConfigStatusLogger:
                     'updated_at': ''
                 }
 
-            # 6. Counter Shot
-            cursor.execute("SELECT COUNT(*) FROM counter_shot_setup WHERE camera_id = %s", (camera_id,))
-            cnt_cntr = cursor.fetchone()[0]
-            if cnt_cntr > 0:
-                self.status['counter_shot'] = {
-                    'state': 'success',
-                    'message': "Đã lưu thành công thiết lập Counter Shot",
-                    'updated_at': 'CSDL'
-                }
+            # 6. Counter Shot (liên kết với mode_id)
+            if mode_id:
+                try:
+                    cursor.execute("SELECT COUNT(*) FROM counter_shot_setup WHERE mode_id = %s", (mode_id,))
+                    cnt_cntr = cursor.fetchone()[0]
+                except Exception:
+                    cursor.execute("SELECT COUNT(*) FROM counter_shot_setup WHERE camera_id = %s", (camera_id,))
+                    cnt_cntr = cursor.fetchone()[0]
+                if cnt_cntr > 0:
+                    self.status['counter_shot'] = {
+                        'state': 'success',
+                        'message': "Đã lưu thành công thiết lập Counter Shot",
+                        'updated_at': 'CSDL'
+                    }
+                else:
+                    self.status['counter_shot'] = {
+                        'state': 'pending',
+                        'message': "Chưa nhấn lưu thiết lập Counter Shot",
+                        'updated_at': ''
+                    }
             else:
                 self.status['counter_shot'] = {
                     'state': 'pending',
-                    'message': "Chưa nhấn lưu thiết lập Counter Shot",
+                    'message': "Chưa nhấn lưu thiết lập Counter Shot (Cần lưu Mode trước)",
                     'updated_at': ''
                 }
 

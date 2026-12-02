@@ -12,12 +12,21 @@ Tính năng nâng cao:
 3. Đánh giá thời gian thực (Real-time), hỗ trợ hiển thị HUD và giao tiếp PLC (assign_register, value_ok/value_ng).
 """
 
+import unicodedata
 import cv2
 import numpy as np
 from typing import List, Dict, Any, Tuple, Optional
 from app_logger.app_logger import get_logger
 
 _log = get_logger('module_3.roi_zone_engine')
+
+
+def _to_ascii_hud(text: Any) -> str:
+    """Chuẩn hóa chuỗi sang ASCII an toàn cho OpenCV cv2.putText (tránh lỗi font ???)."""
+    s = str(text or '')
+    s = s.replace('đ', 'd').replace('Đ', 'D')
+    normalized = unicodedata.normalize('NFKD', s)
+    return normalized.encode('ascii', 'ignore').decode('ascii').strip()
 
 
 def resolve_dynamic_zones(
@@ -425,17 +434,19 @@ def evaluate_roi_zone_tasks(
         # Bước 3: Đánh giá từng vùng ROI (INSPECTION, PRESENCE & EXCLUSION)
         for z in resolved_zones:
             z_id = z.get('id', '')
-            z_name = z.get('name') or f"Vùng_{z_id}"
+            z_name_raw = z.get('name') or f"Zone_{z_id}"
+            z_name = _to_ascii_hud(z_name_raw) or f"Zone_{z_id}"
             z_type = str(z.get('zone_type') or 'INSPECTION').upper()
             is_follow = bool(z.get('follow_label_enabled', False))
             anchor_lbl = str(z.get('anchor_label') or '')
+            anchor_lbl_hud = _to_ascii_hud(anchor_lbl)
             matched_anchor = z.get('matched_anchor', True)
 
             # Xử lý trường hợp vùng bám nhãn nhưng không phát hiện thấy nhãn định vị anchor
             if is_follow and not matched_anchor:
                 if z_type == 'PRESENCE':
                     # Vùng hiện diện bắt buộc phải có anchor: Thiếu anchor -> Báo lỗi NG ngay
-                    violation_msg = f"{z_name}: Không tìm thấy nhãn định vị anchor '{anchor_lbl}' để kiểm tra hiện diện"
+                    violation_msg = f"{z_name}: Anchor '{anchor_lbl_hud}' not found for presence check"
                     task_violations.append(violation_msg)
                     zone_statuses.append({
                         'zone_name': z_name,
@@ -462,6 +473,7 @@ def evaluate_roi_zone_tasks(
                 continue
             x1, y1, x2, y2 = rect
             target_lbl = str(z.get('target_label') or 'ALL').strip().lower()
+            target_lbl_hud = _to_ascii_hud(z.get('target_label') or 'ALL') or 'ALL'
             min_count = int(z.get('min_count', 1 if z_type == 'PRESENCE' else 0))
 
             # Tìm các detection nằm trong vùng này mà chưa bị loại bởi EXCLUSION
@@ -476,14 +488,14 @@ def evaluate_roi_zone_tasks(
 
             is_zone_violated = False
             violation_msg = ""
-            follow_desc = f" (🎯{anchor_lbl})" if is_follow and anchor_lbl else ""
+            follow_desc = f" (Follow:{anchor_lbl_hud})" if is_follow and anchor_lbl_hud else ""
 
             if z_type == 'INSPECTION':
                 # Vùng bắt lỗi: Nếu có phế phẩm trong vùng này -> Vi phạm
                 if len(inside_dets) > 0:
                     is_zone_violated = True
-                    det_names = ", ".join({d['name'] for d in inside_dets})
-                    violation_msg = f"{z_name}{follow_desc}: Phát hiện {len(inside_dets)} lỗi [{det_names}]"
+                    det_names = ", ".join(sorted({_to_ascii_hud(d['name']) for d in inside_dets}))
+                    violation_msg = f"{z_name}{follow_desc}: Detected {len(inside_dets)} defect(s) [{det_names}]"
                     # Đánh dấu vi phạm vào detection gốc
                     for dinfo in inside_dets:
                         dinfo['raw']['is_roi_violation'] = True
@@ -491,7 +503,7 @@ def evaluate_roi_zone_tasks(
                 # Vùng hiện diện: Bắt buộc phải có linh kiện (>= min_count) -> Nếu thiếu -> Vi phạm
                 if len(inside_dets) < min_count:
                     is_zone_violated = True
-                    violation_msg = f"{z_name}{follow_desc}: Thiếu linh kiện '{target_lbl}' (Có {len(inside_dets)}/{min_count})"
+                    violation_msg = f"{z_name}{follow_desc}: Missing '{target_lbl_hud}' ({len(inside_dets)}/{min_count})"
             elif z_type == 'EXCLUSION':
                 # Vùng che: Chỉ thống kê số đối tượng được bỏ qua
                 pass
@@ -515,7 +527,7 @@ def evaluate_roi_zone_tasks(
                 rx2 = int(max(x1, x2) * img_w)
                 ry2 = int(max(y1, y2) * img_h)
 
-                follow_tag = f" 🎯{anchor_lbl}" if is_follow and anchor_lbl else ""
+                follow_tag = f" @{anchor_lbl_hud}" if is_follow and anchor_lbl_hud else ""
 
                 if z_type == 'EXCLUSION':
                     color = (255, 140, 0)  # Cam trong hệ RGB (Mask/Bỏ qua)
@@ -526,6 +538,8 @@ def evaluate_roi_zone_tasks(
                 else:
                     color = (255, 0, 0) if is_zone_violated else (0, 200, 0)  # Đỏ nếu có lỗi / Xanh lá nếu sạch (RGB)
                     tag_str = f"[INSPECT{follow_tag}] {z_name} ({len(inside_dets)})"
+
+                tag_str = _to_ascii_hud(tag_str)
 
                 # 1. Vẽ viền nét đứt (Dashed Rectangle) sắc nét và dày hơn giống trong dialog edit
                 draw_dashed_rectangle(
@@ -564,12 +578,23 @@ def evaluate_roi_zone_tasks(
         if not task_pass:
             all_pass = False
 
-        # Mô tả hiển thị cho bảng HUD
+        # Mô tả hiển thị cho bảng HUD (English ASCII - tránh lỗi font cv2.putText)
+        safe_task_name = _to_ascii_hud(task_name) or f"ROI-{task_id}"
         if not task_pass:
-            desc_text = f"[{task_name}] " + "; ".join(task_violations)
+            desc_text = f"[{safe_task_name}] " + "; ".join(task_violations)
         else:
             inspect_count = sum(1 for z in zone_statuses if z['zone_type'] == 'INSPECTION')
-            desc_text = f"[{task_name}] ROI Đạt ({inspect_count} vùng kiểm tra an toàn)"
+            presence_count = sum(1 for z in zone_statuses if z['zone_type'] == 'PRESENCE')
+            mask_count = sum(1 for z in zone_statuses if z['zone_type'] == 'EXCLUSION')
+            parts = []
+            if inspect_count:
+                parts.append(f"{inspect_count} inspect")
+            if presence_count:
+                parts.append(f"{presence_count} presence")
+            if mask_count:
+                parts.append(f"{mask_count} mask")
+            summary = ", ".join(parts) if parts else f"{len(zone_statuses)} zone(s)"
+            desc_text = f"[{safe_task_name}] ROI PASS ({summary} OK)"
 
         # Xử lý thanh ghi PLC: BẢO VỆ NG THẮNG OK TUYỆT ĐỐI
         assign_reg = str(t.get('assign_register') or '').strip()

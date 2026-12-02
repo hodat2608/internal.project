@@ -282,8 +282,15 @@ def capture_plc_settings_config(cursor, camera_id: Any) -> Dict[str, Any]:
         desc = [d[0] for d in cursor.description] if cursor.description else []
         data['signal_transmission_and_reception'] = [dict(zip(desc, r)) for r in cursor.fetchall()]
 
-        # counter_shot_setup
-        cursor.execute("SELECT * FROM counter_shot_setup WHERE camera_id = %s", (c_clean,))
+        # counter_shot_setup (liên kết theo mode_id thuộc camera)
+        try:
+            cursor.execute("""
+                SELECT cs.* FROM counter_shot_setup cs
+                INNER JOIN MODE_AUTO ma ON cs.mode_id = ma.id
+                WHERE ma.camera_id = %s
+            """, (c_clean,))
+        except Exception:
+            cursor.execute("SELECT * FROM counter_shot_setup WHERE camera_id = %s", (c_clean,))
         desc = [d[0] for d in cursor.description] if cursor.description else []
         data['counter_shot_setup'] = [dict(zip(desc, r)) for r in cursor.fetchall()]
     except Exception as e:
@@ -292,10 +299,11 @@ def capture_plc_settings_config(cursor, camera_id: Any) -> Dict[str, Any]:
 
 
 def capture_mode_auto_config(cursor, mode_id: int) -> Dict[str, Any]:
-    """Trích xuất cấu hình MODE_AUTO_SIGNAL và SHOTXMODEL theo mode_id."""
+    """Trích xuất cấu hình MODE_AUTO_SIGNAL, SHOTXMODEL và counter_shot_setup theo mode_id."""
     data = {
         'mode_auto_signal': [],
-        'shotxmodel': []
+        'shotxmodel': [],
+        'counter_shot_setup': []
     }
     try:
         # MODE_AUTO_SIGNAL
@@ -307,6 +315,14 @@ def capture_mode_auto_config(cursor, mode_id: int) -> Dict[str, Any]:
         cursor.execute("SELECT * FROM SHOTXMODEL WHERE mode_id = %s ORDER BY shot ASC", (mode_id,))
         desc = [d[0] for d in cursor.description] if cursor.description else []
         data['shotxmodel'] = [dict(zip(desc, r)) for r in cursor.fetchall()]
+
+        # counter_shot_setup
+        try:
+            cursor.execute("SELECT * FROM counter_shot_setup WHERE mode_id = %s", (mode_id,))
+            desc = [d[0] for d in cursor.description] if cursor.description else []
+            data['counter_shot_setup'] = [dict(zip(desc, r)) for r in cursor.fetchall()]
+        except Exception as e_cs:
+            _log.debug("capture_mode_auto_config counter_shot_setup: %s", e_cs)
     except Exception as e:
         _log.error("Lỗi capture_mode_auto_config: %s", e)
     return data
@@ -765,6 +781,18 @@ def rollback_snapshot(cursor, connection, snapshot_id: int, performed_by: str) -
                     vals = [sh[c] for c in cols]
                     cur.execute(f"INSERT INTO SHOTXMODEL ({col_str}) VALUES ({placeholders})", tuple(vals))
 
+        if 'counter_shot_setup' in cfg_data and mode_id:
+            cur.execute("DELETE FROM counter_shot_setup WHERE mode_id = %s", (mode_id,))
+            for cs in cfg_data['counter_shot_setup']:
+                row_clean = {k: v for k, v in cs.items() if k not in ('id', 'camera_id')}
+                row_clean['mode_id'] = mode_id
+                cols = list(row_clean.keys())
+                if cols:
+                    col_str = ", ".join([f"`{c}`" for c in cols])
+                    placeholders = ", ".join(["%s"] * len(cols))
+                    vals = [row_clean[c] for c in cols]
+                    cur.execute(f"INSERT INTO counter_shot_setup ({col_str}) VALUES ({placeholders})", tuple(vals))
+
         # ── 4. Khôi phục MIRROR_CONFIG ──
         if 'mirror_config' in cfg_data and camera_id:
             c_int = int(str(camera_id).lower().replace('camera-', '').replace('built-in-', '').strip()) if any(c.isdigit() for c in str(camera_id)) else 1
@@ -812,14 +840,18 @@ def rollback_snapshot(cursor, connection, snapshot_id: int, performed_by: str) -
                         vals = [row_data[c] for c in cols]
                         cur.execute(f"INSERT INTO signal_transmission_and_reception ({col_str}) VALUES ({placeholders})", tuple(vals))
 
-            if 'counter_shot_setup' in cfg_data and cfg_data['counter_shot_setup']:
-                cur.execute("DELETE FROM counter_shot_setup WHERE camera_id = %s", (c_int,))
+            if 'counter_shot_setup' in cfg_data and cfg_data['counter_shot_setup'] and not mode_id:
+                cur.execute(
+                    "DELETE FROM counter_shot_setup WHERE mode_id IN (SELECT id FROM MODE_AUTO WHERE camera_id = %s)",
+                    (c_int,)
+                )
                 for row_data in cfg_data['counter_shot_setup']:
-                    cols = list(row_data.keys())
-                    if cols:
+                    row_clean = {k: v for k, v in row_data.items() if k not in ('id', 'camera_id')}
+                    if row_clean.get('mode_id'):
+                        cols = list(row_clean.keys())
                         col_str = ", ".join([f"`{c}`" for c in cols])
                         placeholders = ", ".join(["%s"] * len(cols))
-                        vals = [row_data[c] for c in cols]
+                        vals = [row_clean[c] for c in cols]
                         cur.execute(f"INSERT INTO counter_shot_setup ({col_str}) VALUES ({placeholders})", tuple(vals))
 
         safe_commit(connection)

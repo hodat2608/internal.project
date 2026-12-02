@@ -97,7 +97,7 @@ def get_logger(name: str) -> logging.Logger:
 # ─────────────────────────────────────────────────────────────────────────────
 # Log Viewer Window
 # ─────────────────────────────────────────────────────────────────────────────
-_LEVEL_STYLES: dict[int, tuple[str, str]] = {
+_LEVEL_STYLES = {
     logging.DEBUG:    ("#A9B7C6", "DEBUG"),
     logging.INFO:     ("#6A9955", "INFO"),
     logging.WARNING:  ("#CE9178", "WARNING"),
@@ -266,10 +266,10 @@ class LogViewerWindow(QMainWindow):
 # ─────────────────────────────────────────────────────────────────────────────
 # Public API
 # ─────────────────────────────────────────────────────────────────────────────
-_log_window: LogViewerWindow | None = None
+_log_window = None
 
 
-def open_log_window() -> LogViewerWindow:
+def open_log_window():
     """
     Tạo (hoặc lấy lại) cửa sổ log và hiển thị nó.
     Gọi hàm này một lần duy nhất khi khởi động ứng dụng.

@@ -60,6 +60,170 @@ def _ensure_shotxmodel_column(cursor, connect_db=None):
         pass
 
 
+def _ensure_counter_shot_setup_schema(cursor, connect_db=None):
+    """
+    Đảm bảo bảng counter_shot_setup lưu theo mode_id (liên kết MODE_AUTO.id).
+    Tự động di chuyển dữ liệu từ cấu trúc cũ (camera_id) sang mode_id nếu cần.
+    """
+    conn = getattr(connect_db, 'connection', connect_db) if connect_db else None
+    try:
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS counter_shot_setup (
+                id                  INT AUTO_INCREMENT PRIMARY KEY,
+                mode_id             INT NOT NULL,
+                setup_counter_shot  VARCHAR(255) NOT NULL DEFAULT 'PC',
+                reset_counter       VARCHAR(255) NOT NULL DEFAULT 'NONE',
+                method_use          VARCHAR(255) NOT NULL DEFAULT 'Cycle',
+                increment_counter_signal_selected VARCHAR(255) NOT NULL DEFAULT 'NONE',
+                reset_counter_signal_selected   VARCHAR(255) NOT NULL DEFAULT 'NONE',
+                method_use_signal_selected      VARCHAR(255) NOT NULL DEFAULT 'NONE',
+                UNIQUE KEY uq_mode_counter_setup (mode_id),
+                FOREIGN KEY (mode_id) REFERENCES MODE_AUTO(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """)
+        if conn:
+            conn.commit()
+    except Exception as e:
+        _log.debug("[_ensure_counter_shot_setup_schema] CREATE TABLE check: %s", e)
+
+    try:
+        cursor.execute("SHOW COLUMNS FROM counter_shot_setup")
+        cols = [row[0] for row in cursor.fetchall()]
+        has_mode_id = 'mode_id' in cols
+        has_camera_id = 'camera_id' in cols
+
+        if has_mode_id and not has_camera_id:
+            return
+
+        if not has_mode_id:
+            cursor.execute("ALTER TABLE counter_shot_setup ADD COLUMN mode_id INT NULL AFTER id")
+            if conn:
+                conn.commit()
+
+        if has_camera_id:
+            # 1. Xóa các khóa ngoại gắn với camera_id
+            try:
+                cursor.execute("""
+                    SELECT CONSTRAINT_NAME
+                    FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'counter_shot_setup'
+                      AND COLUMN_NAME = 'camera_id'
+                      AND REFERENCED_TABLE_NAME IS NOT NULL
+                """)
+                fks = [r[0] for r in cursor.fetchall()]
+                for fk_name in fks:
+                    try:
+                        cursor.execute(f"ALTER TABLE counter_shot_setup DROP FOREIGN KEY `{fk_name}`")
+                    except Exception as e_fk:
+                        _log.debug("Drop FK %s on counter_shot_setup: %s", fk_name, e_fk)
+            except Exception as e_qfk:
+                _log.debug("Query FK camera_id on counter_shot_setup: %s", e_qfk)
+
+            # 2. Xóa các index gắn với camera_id (bao gồm uq_camera_counter_setup)
+            try:
+                cursor.execute("SHOW INDEX FROM counter_shot_setup WHERE Column_name = 'camera_id'")
+                idx_names = []
+                for idx_row in cursor.fetchall():
+                    k_name = idx_row[2]
+                    if k_name and k_name != 'PRIMARY' and k_name not in idx_names:
+                        idx_names.append(k_name)
+                for k_name in idx_names:
+                    try:
+                        cursor.execute(f"ALTER TABLE counter_shot_setup DROP INDEX `{k_name}`")
+                    except Exception as e_idx:
+                        _log.debug("Drop INDEX %s on counter_shot_setup: %s", k_name, e_idx)
+            except Exception as e_qidx:
+                _log.debug("Query INDEX camera_id on counter_shot_setup: %s", e_qidx)
+
+            # 3. Cho phép camera_id tạm thời NULL để chèn bản sao theo từng mode
+            try:
+                cursor.execute("ALTER TABLE counter_shot_setup MODIFY COLUMN camera_id INT NULL DEFAULT NULL")
+            except Exception:
+                pass
+
+            # 4. Chuyển dữ liệu cũ theo camera_id sang từng mode_id thuộc camera đó
+            try:
+                cursor.execute("""
+                    SELECT id, camera_id, setup_counter_shot, reset_counter, method_use,
+                           increment_counter_signal_selected, reset_counter_signal_selected, method_use_signal_selected
+                    FROM counter_shot_setup
+                    WHERE camera_id IS NOT NULL AND mode_id IS NULL
+                """)
+                legacy_rows = cursor.fetchall()
+                for row in legacy_rows:
+                    row_id, cam_id, scs, rc, mu, inc_sig, rst_sig, meth_sig = row
+                    cursor.execute("SELECT id FROM MODE_AUTO WHERE camera_id = %s ORDER BY id ASC", (cam_id,))
+                    mode_rows = [r[0] for r in cursor.fetchall()]
+                    if mode_rows:
+                        cursor.execute(
+                            "UPDATE counter_shot_setup SET mode_id = %s WHERE id = %s",
+                            (mode_rows[0], row_id)
+                        )
+                        for extra_mid in mode_rows[1:]:
+                            cursor.execute(
+                                "SELECT id FROM counter_shot_setup WHERE mode_id = %s",
+                                (extra_mid,)
+                            )
+                            if not cursor.fetchone():
+                                cursor.execute("""
+                                    INSERT INTO counter_shot_setup
+                                        (mode_id, setup_counter_shot, reset_counter, method_use,
+                                         increment_counter_signal_selected, reset_counter_signal_selected, method_use_signal_selected)
+                                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                                """, (extra_mid, scs, rc, mu, inc_sig, rst_sig, meth_sig))
+            except Exception as e_mig:
+                _log.warning("Lỗi migrate dữ liệu counter_shot_setup sang mode_id: %s", e_mig)
+
+            # Xóa các dòng mồ côi không ánh xạ được sang mode_id
+            try:
+                cursor.execute("DELETE FROM counter_shot_setup WHERE mode_id IS NULL")
+            except Exception:
+                pass
+
+            # 5. Xóa cột camera_id cũ
+            try:
+                cursor.execute("ALTER TABLE counter_shot_setup DROP COLUMN camera_id")
+            except Exception as e_drop:
+                _log.warning("Không thể xóa cột camera_id khỏi counter_shot_setup: %s", e_drop)
+
+        # 6. Chuẩn hóa cột mode_id, UNIQUE KEY và FOREIGN KEY
+        try:
+            cursor.execute("ALTER TABLE counter_shot_setup MODIFY COLUMN mode_id INT NOT NULL")
+        except Exception:
+            pass
+
+        try:
+            cursor.execute("SHOW INDEX FROM counter_shot_setup WHERE Key_name = 'uq_mode_counter_setup'")
+            if not cursor.fetchone():
+                cursor.execute("ALTER TABLE counter_shot_setup ADD UNIQUE KEY uq_mode_counter_setup (mode_id)")
+        except Exception:
+            pass
+
+        try:
+            cursor.execute("""
+                SELECT CONSTRAINT_NAME
+                FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'counter_shot_setup'
+                  AND COLUMN_NAME = 'mode_id'
+                  AND REFERENCED_TABLE_NAME = 'MODE_AUTO'
+            """)
+            if not cursor.fetchone():
+                cursor.execute(
+                    "ALTER TABLE counter_shot_setup ADD CONSTRAINT fk_counter_shot_mode_id "
+                    "FOREIGN KEY (mode_id) REFERENCES MODE_AUTO(id) ON DELETE CASCADE"
+                )
+        except Exception:
+            pass
+
+        if conn:
+            conn.commit()
+        _log.info("Đã đồng bộ schema bảng counter_shot_setup sang mode_id thành công.")
+    except Exception as e:
+        _log.warning("[_ensure_counter_shot_setup_schema] Lỗi kiểm tra/migration schema: %s", e)
+
+
 class SignalTableDelegate(QtWidgets.QStyledItemDelegate):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -673,7 +837,7 @@ class DataProcessSignal:
                 QMessageBox.critical(None, "Error", f"Lỗi Insert: {str(error)}")
                 raise    
         
-    def produce_mode_auto_id(self,cursor,connect_db,item_code_id):
+    def produce_mode_auto_id(self, cursor, connect_db, item_code_id, show_message=True):
         camera_name = self.uic.comboBox_camera.currentText()
         mode_name = self.uic.comboBox_mode_auto.currentText()
         cursor.execute("""
@@ -681,16 +845,19 @@ class DataProcessSignal:
                     WHERE item_code_id = %s AND nums_camera = %s
                 """, (item_code_id, camera_name))
             
-        result_camera_id = cursor.fetchone() 
-        if (camera_id := result_camera_id[0] if result_camera_id else None):
+        result_camera_id = cursor.fetchone()
+        result = None
+        camera_id = result_camera_id[0] if result_camera_id else None
+        if camera_id:
             cursor.execute("""
                 SELECT id FROM MODE_AUTO 
                 WHERE mode_name = %s AND camera_id = %s
             """, (mode_name, camera_id))
             result = cursor.fetchone()
             if not result:
-                QMessageBox.information(None, "Information", f"Mode {mode_name} is not exists ")
-                return
+                if show_message:
+                    QMessageBox.information(None, "Information", f"Mode {mode_name} is not exists ")
+                return None
             
         return result[0] if result else None
 
@@ -1632,15 +1799,23 @@ class DataProcessSignal:
 
 
 
-    def setup_counter_shot(self, cursor, connect_db, camera_id):
+    def setup_counter_shot(self, cursor, connect_db, item_code_id):
         if not self.check_permission_full_control():
             return
+        mode_auto_id = self.produce_mode_auto_id(cursor, connect_db, item_code_id)
+        if not mode_auto_id:
+            if hasattr(self.uic, 'config_logger') and self.uic.config_logger:
+                self.uic.config_logger.set_status('counter_shot', 'error', "Chưa lưu Mode Auto trước khi lưu Counter Shot")
+            QMessageBox.critical(None, "Lỗi", "Vui lòng lưu Mode Auto trước khi thiết lập Counter Shot!")
+            return
+
         is_check_pc = self.uic.radioButton_counter_pc.isChecked()
         is_check_plc = self.uic.radioButton_counter_plc.isChecked()
         is_check_plc_to_pc = self.uic.radioButton_condition_plc_pc.isChecked()
 
         is_check = 'PC'
         is_reset = 'RESET'
+        method_use = 'Cycle'
         if is_check_pc:
             is_check = 'PC'
         elif is_check_plc:
@@ -1673,11 +1848,13 @@ class DataProcessSignal:
 
         curr_user = getattr(self, 'current_user', None) or 'Admin'
         curr_role = getattr(self, 'current_role', None) or 'full_control'
+        camera_name = self.uic.comboBox_camera.currentText()
+        mode_name = self.uic.comboBox_mode_auto.currentText()
 
         reason_dlg = ChangeReasonDialog(
             current_user=curr_user,
             current_role=curr_role,
-            context_info=f"Cấu hình Counter Shot (Camera: {camera_id})",
+            context_info=f"Camera: {camera_name} | Mode: {mode_name} (Cấu hình Counter Shot)",
             parent=getattr(self.uic, 'centralwidget', None)
         )
         if reason_dlg.exec_() != QtWidgets.QDialog.Accepted:
@@ -1686,15 +1863,16 @@ class DataProcessSignal:
         change_reason, is_golden = reason_dlg.get_reason_and_golden()
 
         try:
-            cursor.execute("DELETE FROM counter_shot_setup WHERE camera_id = %s", (camera_id,))
+            _ensure_counter_shot_setup_schema(cursor, connect_db)
+            cursor.execute("DELETE FROM counter_shot_setup WHERE mode_id = %s", (mode_auto_id,))
 
             sql_command = """
                 INSERT INTO counter_shot_setup
-                    (camera_id, setup_counter_shot, reset_counter, method_use, increment_counter_signal_selected, reset_counter_signal_selected, method_use_signal_selected)
+                    (mode_id, setup_counter_shot, reset_counter, method_use, increment_counter_signal_selected, reset_counter_signal_selected, method_use_signal_selected)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
             """
 
-            cursor.execute(sql_command, (camera_id, is_check, is_reset, method_use, increment_counter_signal_selected, reset_counter_signal_selected, method_use_signal_selected))
+            cursor.execute(sql_command, (mode_auto_id, is_check, is_reset, method_use, increment_counter_signal_selected, reset_counter_signal_selected, method_use_signal_selected))
             connect_db.connection.commit()
 
             try:
@@ -1702,51 +1880,81 @@ class DataProcessSignal:
                 save_snapshot(
                     cursor=cursor,
                     connection=conn_raw,
-                    scope_category='PLC_SETTINGS',
-                    change_reason=f"Counter Shot: {change_reason}",
+                    scope_category='MODE_AUTO',
+                    change_reason=f"Counter Shot ({mode_name}): {change_reason}",
                     changed_by=curr_user,
-                    camera_id=str(camera_id),
+                    camera_id=str(camera_name),
+                    mode_id=mode_auto_id,
                     user_role=curr_role,
                     is_golden=is_golden
                 )
             except Exception as e_snap:
-                pass
+                _log.error("Lỗi khi ghi snapshot counter_shot_setup: %s", e_snap)
 
             if hasattr(self.uic, 'config_logger') and self.uic.config_logger:
-                self.uic.config_logger.set_status('counter_shot', 'success', f"Đã lưu thành công thiết lập Counter Shot ({method_use})")
-            QtWidgets.QMessageBox.information(None, "Thành công", "Thiết lập counter shot thành công và ghi nhận lịch sử!")
+                self.uic.config_logger.set_status('counter_shot', 'success', f"Đã lưu thành công thiết lập Counter Shot ({mode_name} - {method_use})")
+            QtWidgets.QMessageBox.information(None, "Thành công", f"Thiết lập counter shot cho mode '{mode_name}' thành công và ghi nhận lịch sử!")
         except Exception as e:
+            if hasattr(connect_db, 'connection') and connect_db.connection:
+                try:
+                    connect_db.connection.rollback()
+                except Exception:
+                    pass
             if hasattr(self.uic, 'config_logger') and self.uic.config_logger:
                 self.uic.config_logger.set_status('counter_shot', 'error', f"Lỗi thiết lập counter shot: {str(e)}")
             QtWidgets.QMessageBox.critical(None, "Lỗi khi thiết lập counter shot", str(e))
 
-        
+    def load_counter_shot(self, cursor, mode_auto_id=None, connect_db=None, item_code_id=None, show_message=False):
+        try:
+            _ensure_counter_shot_setup_schema(cursor, connect_db)
+            if mode_auto_id is None and item_code_id is not None:
+                mode_auto_id = self.produce_mode_auto_id(cursor, connect_db, item_code_id, show_message=show_message)
+            if not mode_auto_id:
+                return False
 
-    def load_counter_shot(self, cursor, camera_id):
-        cursor.execute("SELECT * FROM counter_shot_setup WHERE camera_id = %s", (camera_id,))
-        result = cursor.fetchone()
-        if result:
-            _, _, is_check, is_reset,method_use,increment_counter_signal_selected,reset_counter_signal_selected,method_use_signal_selected = result
-            if is_check == 'PC':
-                self.uic.radioButton_counter_pc.setChecked(True)
-            elif is_check == 'PLC':
-                self.uic.radioButton_counter_plc.setChecked(True)
-            elif is_check == 'PLC_TO_PC':
-                self.uic.radioButton_condition_plc_pc.setChecked(True)
-            
-            if is_reset == 'RESET':
-                self.uic.radioButton_reset.setChecked(True)
-            elif is_reset == 'NONE_RESET':
-                self.uic.radioButton_none_reset.setChecked(True)
+            cursor.execute("""
+                SELECT setup_counter_shot, reset_counter, method_use,
+                       increment_counter_signal_selected, reset_counter_signal_selected, method_use_signal_selected
+                FROM counter_shot_setup
+                WHERE mode_id = %s
+            """, (mode_auto_id,))
+            result = cursor.fetchone()
+            if result:
+                is_check, is_reset, method_use, increment_counter_signal_selected, reset_counter_signal_selected, method_use_signal_selected = result
+                if is_check == 'PC':
+                    self.uic.radioButton_counter_pc.setChecked(True)
+                elif is_check == 'PLC':
+                    self.uic.radioButton_counter_plc.setChecked(True)
+                elif is_check == 'PLC_TO_PC':
+                    self.uic.radioButton_condition_plc_pc.setChecked(True)
 
-            if method_use == 'Cycle':
-                self.uic.radioButton_cycle_frame.setChecked(True)
-            elif method_use == 'Single':
-                self.uic.radioButton_single_frame.setChecked(True)
+                if is_reset == 'RESET':
+                    self.uic.radioButton_reset.setChecked(True)
+                elif is_reset == 'NONE_RESET':
+                    self.uic.radioButton_none_reset.setChecked(True)
 
-            self.uic.comboBox_increment_counter_signal_selected.setCurrentText(increment_counter_signal_selected)
-            self.uic.comboBox_reset_counter_signal_selected.setCurrentText(reset_counter_signal_selected)
-            self.uic.comboBox_method_use_signal_selected.setCurrentText(method_use_signal_selected)
+                if method_use == 'Cycle':
+                    self.uic.radioButton_cycle_frame.setChecked(True)
+                elif method_use == 'Single':
+                    self.uic.radioButton_single_frame.setChecked(True)
+
+                if increment_counter_signal_selected is not None:
+                    self.uic.comboBox_increment_counter_signal_selected.setCurrentText(str(increment_counter_signal_selected))
+                if reset_counter_signal_selected is not None:
+                    self.uic.comboBox_reset_counter_signal_selected.setCurrentText(str(reset_counter_signal_selected))
+                if method_use_signal_selected is not None:
+                    self.uic.comboBox_method_use_signal_selected.setCurrentText(str(method_use_signal_selected))
+                return True
+            else:
+                if show_message:
+                    mode_name = self.uic.comboBox_mode_auto.currentText()
+                    QMessageBox.information(None, "Thông báo", f"Mode '{mode_name}' chưa có dữ liệu thiết lập Counter Shot trong CSDL.")
+                return False
+        except Exception as e:
+            _log.error("[load_counter_shot] Lỗi khi tải counter_shot_setup (mode_auto_id=%s): %s", mode_auto_id, e)
+            if show_message:
+                QMessageBox.critical(None, "Lỗi khi tải Counter Shot", str(e))
+            return False
 
     def table_signal_up_to_selected_trigger_signals(self):
         current_text = self.uic.comboBox_set_trigger_automatic.currentText()

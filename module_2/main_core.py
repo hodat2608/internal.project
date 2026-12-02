@@ -866,17 +866,24 @@ class core:
             _log.warning('Mode Manual Login or No Connection')
 
     def open_pyuic6(self, item_code, name_line):
-        if self.connection:
-            from app_utils.progress_bar import AppProgressBar
-            
-            progress = AppProgressBar(message="Đang khởi tạo giao diện...")
+        if getattr(self, '_is_opening_pyuic6', False):
+            _log.warning("open_pyuic6 is already running, skipping re-entrant call.")
+            return
+        self._is_opening_pyuic6 = True
+        try:
+            if self.connection:
+                from app_utils.progress_bar import AppProgressBar
+                
+                progress = AppProgressBar(message="Đang khởi tạo giao diện...")
 
-            if hasattr(self, 'pyuic6_instance') and self.pyuic6_instance:
-                _log.info("Reloading program: Closing existing instance for item code: %s", self.item_code)
-                self.pyuic6_instance.Close_window()
-            self.pyuic6_instance = intermediate_layer(item_code, name_line, self, self.mode_init, progress_callback=progress.update_progress)
-            
-            progress.close()
+                if hasattr(self, 'pyuic6_instance') and self.pyuic6_instance:
+                    _log.info("Reloading program: Closing existing instance for item code: %s", self.item_code)
+                    self.pyuic6_instance.Close_window()
+                self.pyuic6_instance = intermediate_layer(item_code, name_line, self, self.mode_init, progress_callback=progress.update_progress)
+                
+                progress.close()
+        finally:
+            self._is_opening_pyuic6 = False
 
     def is_indirect_log_mode(self) -> bool:
         """

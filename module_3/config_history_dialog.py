@@ -82,6 +82,7 @@ class ConfigHistoryDialog(QtWidgets.QDialog):
         self.selected_record: Optional[Dict[str, Any]] = None
 
         self.setWindowTitle("Quản Lý Lịch Sử Thay Đổi")
+        self.setFont(QtGui.QFont("Segoe UI", 10))
         self.resize(1280, 800)
         self.setMinimumSize(1050, 620)
         self.setWindowFlags(

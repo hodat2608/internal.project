@@ -33,6 +33,7 @@ class ChangeReasonDialog(QtWidgets.QDialog):
         self.is_golden = False
 
         self.setWindowTitle("Xác Nhận Lưu & Ghi Nhận Thay Đổi Cấu Hình")
+        self.setFont(QtGui.QFont("Segoe UI", 10))
         self.setFixedSize(540, 360)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
 
@@ -181,6 +182,7 @@ class RollbackPasswordDialog(QtWidgets.QDialog):
         self.is_authorized = False
 
         self.setWindowTitle("Xác Thực Mật Khẩu Khôi Phục")
+        self.setFont(QtGui.QFont("Segoe UI", 10))
         self.setFixedSize(500, 310)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
 

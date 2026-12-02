@@ -24,8 +24,34 @@ _log = _get_logger('source.v8')
 LOGO_WATERMARK = "Detected by YOLO V8 Architecture"
 class v8s(v5s):
     def __init__(self, model_path, device):
-        self.model = YOLO(model_path, task='detect').to(device=device.split('-')[0])
+        self.device = device.split('-')[0]
+        self.model = YOLO(model_path, task='detect').to(device=self.device)
         self.keys_mapping = list(COLUMN_MAPPING.keys())
+        self._warmed_sizes = set()
+        self.warmup(imgsz=640)
+
+    def warmup(self, imgsz=640):
+        """Làm nóng (warmup) model trước ngay khi load để triệt tiêu độ trễ (cold-start) ở bức ảnh đầu tiên trên chuyền."""
+        try:
+            sz = int(imgsz)
+            if hasattr(self, '_warmed_sizes') and sz in self._warmed_sizes:
+                return
+            if 'cuda' in str(self.device).lower() and torch.cuda.is_available():
+                torch.backends.cudnn.benchmark = True
+
+            dummy = np.zeros((sz, sz, 3), dtype=np.uint8)
+            with torch.inference_mode():
+                _ = self.model(dummy, imgsz=sz, verbose=False)
+
+            if 'cuda' in str(self.device).lower() and torch.cuda.is_available():
+                torch.cuda.synchronize()
+
+            if not hasattr(self, '_warmed_sizes'):
+                self._warmed_sizes = set()
+            self._warmed_sizes.add(sz)
+            _log.info(f"[v8s] Model warmup completed for imgsz={sz} on {self.device}")
+        except Exception as e:
+            _log.warning(f"[v8s] Model warmup warning: {e}")
 
     def run_model(self, image: np.ndarray, model_loader, pyuic, camera, key_model, *args, **kwargs):
         if len(image.shape) == 2:
@@ -34,11 +60,15 @@ class v8s(v5s):
         imgsz = int(pyuic.comboBox_imgsz.currentText())
         conf_thr_global = int(pyuic.spinBox_confidenc_score.value()) / 100
 
+        if hasattr(self, '_warmed_sizes') and imgsz not in self._warmed_sizes:
+            self.warmup(imgsz=imgsz)
+
         with torch.inference_mode():
             results = model_loader(
                 image,
                 imgsz=imgsz,
                 conf=conf_thr_global,
+                verbose=False
             )
         
         boxes = results[0].boxes
@@ -497,7 +527,7 @@ class v8s(v5s):
                                 'label': t_name,
                                 'status': 'NG',
                                 'is_ng': True,
-                                'text': t.get('desc') or t.get('text') or f"Task: {t_name} (Vi phạm)"
+                                'text': t.get('desc') or t.get('text') or f"Task: {t_name} (NG)"
                             })
                     else:
                         fail_labels.append({

@@ -60,6 +60,7 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
         self.tasks: List[Dict[str, Any]] = []
 
         self.setWindowTitle(f"Quản Lý Workspace Task - {self.camera_name} [Mã Hàng: {self.item_code}]")
+        self.setFont(QFont("Segoe UI", 10))
         self.resize(1000, 600)
         self.setStyleSheet(TaskWorkspaceDialog_style)
 
@@ -82,7 +83,7 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
         header_layout.addStretch()
 
         self.lbl_task_stats = QtWidgets.QLabel("Tổng số: 0 tasks")
-        self.lbl_task_stats.setStyleSheet("color: #475569; font-size: 13px; font-weight: 500;")
+        self.lbl_task_stats.setStyleSheet("color: #475569; font-size: 10pt; font-weight: 500;")
         header_layout.addWidget(self.lbl_task_stats)
 
         main_layout.addWidget(header_frame)
@@ -139,7 +140,7 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
         # Bottom Bar
         bottom_layout = QtWidgets.QHBoxLayout()
         lbl_hint = QtWidgets.QLabel("💡 Nhấp đúp vào dòng để sửa nhanh. Bật/tắt checkbox để áp dụng tức thì.")
-        lbl_hint.setStyleSheet("color: #64748b; font-size: 12px;")
+        lbl_hint.setStyleSheet("color: #64748b; font-size: 10pt;")
         bottom_layout.addWidget(lbl_hint)
 
         bottom_layout.addStretch()

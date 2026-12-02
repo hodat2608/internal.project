@@ -10,7 +10,8 @@ import os,datetime
 from module_1.root_path import resource_path
 from module_3.handle_option_models import COLUMN_MAPPING
 LOGO_WATERMARK = "Detected by YOLO V5 Architecture"
-
+from app_logger.app_logger import get_logger as _get_logger
+_log = _get_logger('source.v8')
 
 COLOR_OK = (20, 122, 0)   
 COLOR_NG = (171, 33, 56)   
@@ -342,13 +343,39 @@ def get_model_config(pyuic, keys_mapping: list) -> list:
 class v5s:
 
     def __init__(self, path_pt: str, device: str = 'cpu'):
+        self.device = device.split('-')[0]
         self.keys_mapping = list(COLUMN_MAPPING.keys())
         self.source_model = (
             torch.hub.load(
                 resource_path('_source/v5'), 'custom',
                 path=path_pt, source='local', force_reload=True
-            ).to(device=torch.device(device.split('-')[0]))
+            ).to(device=torch.device(self.device))
         )
+        self._warmed_sizes = set()
+        self.warmup(imgsz=640)
+
+    def warmup(self, imgsz=640):
+        """Làm nóng (warmup) model YOLOv5 trước ngay khi load để triệt tiêu độ trễ (cold-start) ở bức ảnh đầu tiên trên chuyền."""
+        try:
+            sz = int(imgsz)
+            if hasattr(self, '_warmed_sizes') and sz in self._warmed_sizes:
+                return
+            if 'cuda' in str(self.device).lower() and torch.cuda.is_available():
+                torch.backends.cudnn.benchmark = True
+
+            dummy = np.zeros((sz, sz, 3), dtype=np.uint8)
+            with torch.inference_mode():
+                _ = self.source_model(dummy, size=sz)
+
+            if 'cuda' in str(self.device).lower() and torch.cuda.is_available():
+                torch.cuda.synchronize()
+
+            if not hasattr(self, '_warmed_sizes'):
+                self._warmed_sizes = set()
+            self._warmed_sizes.add(sz)
+            _log.info(f"[v5s] Model warmup completed for size={sz} on {self.device}")
+        except Exception as e:
+            _log.warning(f"[v5s] Model warmup warning: {e}")
 
     def run_model(self, image: np.ndarray, model_loader, pyuic, camera, key_model, *args, **kwargs):
         """
@@ -876,7 +903,7 @@ class v5s:
                                 'label': t_name,
                                 'status': 'NG',
                                 'is_ng': True,
-                                'text': t.get('desc') or t.get('text') or f"Task: {t_name} (Vi phạm)"
+                                'text': t.get('desc') or t.get('text') or f"Task: {t_name} (NG)"
                             })
                     else:
                         fail_labels.append({

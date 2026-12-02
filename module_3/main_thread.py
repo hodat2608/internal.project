@@ -227,6 +227,9 @@ class Ui_MainWindow(object):
             self.progress_callback(base_progress + int(step_progress * 0.6), f"Đang kết nối vật lý camera {camera_name}...")
             
         self.device, self.dev, _device_tab_ui = self.camera_manager.create_camera_device_interface_manual(camera_id, camera_name, item_code_id, self.tabWidget_2, self.product_code_forms)
+        if not hasattr(self, 'manual_devices'):
+            self.manual_devices = {}
+        self.manual_devices[str(camera_name)] = self.device
         if self.mode_init:
             if self.progress_callback:
                 self.progress_callback(base_progress + int(step_progress * 0.7), f"Đang kiểm tra kết nối Camera {camera_name} và PLC...")
@@ -300,6 +303,24 @@ class Ui_MainWindow(object):
         _log.info("Cleaning up resources...")
         if hasattr(self, 'camera_manager'):
             self.camera_manager.stop_camera_watchdog()
+            if hasattr(self.camera_manager, 'manual_device_cameras'):
+                for cam_name, dev_cam in list(self.camera_manager.manual_device_cameras.items()):
+                    try:
+                        if hasattr(dev_cam, 'close_thread'):
+                            dev_cam.close_thread()
+                        if hasattr(dev_cam, 'close_device'):
+                            dev_cam.close_device()
+                    except Exception:
+                        pass
+        if hasattr(self, 'manual_devices'):
+            for cam_name, dev_cam in list(self.manual_devices.items()):
+                try:
+                    if hasattr(dev_cam, 'close_thread'):
+                        dev_cam.close_thread()
+                    if hasattr(dev_cam, 'close_device'):
+                        dev_cam.close_device()
+                except Exception:
+                    pass
         self.plc_handler.cleanup()
         _log.info("Cleanup completed")
 

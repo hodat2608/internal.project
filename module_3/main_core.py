@@ -181,6 +181,19 @@ class PLCWorkerModeAuto1(QThread):
         self.plc_handler = plc_handler
         self.running     = True
 
+    def stop(self):
+        self.running = False
+        self.quit()
+        if not self.wait(1500):
+            self.terminate()
+            self.wait(500)
+
+    def __del__(self):
+        try:
+            self.stop()
+        except Exception:
+            pass
+
     def run(self):
         _log.info("[PLCWorkerModeAuto1] Running in thread: %s", threading.current_thread().name)
         sleep_ms = self.MAX_SLEEP_MS
@@ -214,6 +227,19 @@ class PLCWorkerAutoLogging(QThread):
         super().__init__()
         self.plc_handler = plc_handler
         self.running     = True
+
+    def stop(self):
+        self.running = False
+        self.quit()
+        if not self.wait(1500):
+            self.terminate()
+            self.wait(500)
+
+    def __del__(self):
+        try:
+            self.stop()
+        except Exception:
+            pass
 
     def run(self):
         _log.info("[PLCWorkerAutoLogging] Running in thread: %s", threading.current_thread().name)
@@ -1238,7 +1264,7 @@ class PLCHandler:
         with self._signal_rwlock.read():
             for key, value in self.built_in_objects.items():
                 automation_ui = value.get('automation_ui')
-                if not automation_ui or not automation_ui.radioButton_reset.isChecked():
+                if not automation_ui or not hasattr(automation_ui, 'radioButton_reset') or not automation_ui.radioButton_reset.isChecked():
                     continue
 
                 signals_selected = automation_ui.comboBox_reset_counter_signal_selected.currentText().strip()
@@ -1577,6 +1603,10 @@ class PLCHandler:
                             signals_processor.load_shotxmodel_from_db(
                                 cursor, connect_db, mode_auto_id, num_models_str
                             )
+                        if hasattr(signals_processor, 'load_counter_shot'):
+                            signals_processor.load_counter_shot(
+                                cursor, mode_auto_id=mode_auto_id, connect_db=connect_db
+                            )
                         shot_complete, dict_shot = signals_processor.dict_shotxmodel()
                         values['shot'] = dict_shot
                         values['shot_complete'] = shot_complete
@@ -1650,9 +1680,25 @@ class PLCHandler:
 
         camera = camera.removeprefix('built-in-')
         try:
-            device.stop_grabbing_array_class()
-            device.set_user_selector_class(user_index=index)
-            device.start_grabbing_array_class()
+            if hasattr(device, 'stop_grabbing_array_class'):
+                device.stop_grabbing_array_class()
+            elif hasattr(device, 'stop_grabbing_public_class'):
+                device.stop_grabbing_public_class()
+            elif hasattr(device, 'stop_grabbing'):
+                device.stop_grabbing()
+
+            if hasattr(device, 'set_user_selector_class'):
+                device.set_user_selector_class(user_index=index)
+            elif hasattr(device, 'user_set_load_public_class'):
+                device.user_set_load_public_class()
+
+            if hasattr(device, 'start_grabbing_array_class'):
+                device.start_grabbing_array_class()
+            elif hasattr(device, 'start_grabbing_public_class'):
+                device.start_grabbing_public_class()
+            elif hasattr(device, 'start_grabbing'):
+                device.start_grabbing()
+
             _log.info('UserSet%s from Mode: %s in %s loaded successfully', index, current_mode, camera)
         except Exception:
             _log.exception('[set_index_user] UserSet%s from Mode: %s in %s failed', index, current_mode, camera)
@@ -2141,7 +2187,8 @@ class PLCHandler:
                         reset_sig = self._resolve_signal(key, 'component')
                 except KeyError:
                     _log.exception('[%s] Missing complete/reset signal in dict_signal_complete', key)
-                    self._reset_counter(key)
+                    if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                        self._reset_counter(key)
                     return
 
                 plc_tasks = []
@@ -2164,7 +2211,10 @@ class PLCHandler:
                     plc_tasks.append((comp_sig.get('reg'), int(comp_sig.get('on', 1))))
 
                 self._dispatch_plc_writes(plc_tasks)
-                self._reset_counter(key)
+
+                if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                    self._reset_counter(key)
+
                 _log.info('[%s] Complete Cycle Shot %s | registers written: %s', key, current_count, len(all_registers))
                 _log.info(f'_____________COMPLETE A CYCLE FRAME FROM {key.upper()}_____________')
                 _log.info(f'* Restart New Cycle')
@@ -2176,7 +2226,8 @@ class PLCHandler:
                     reset_sig = self._resolve_signal(key, 'component')
             except KeyError:
                 _log.exception('[%s] Missing complete/reset signal in dict_signal_complete', key)
-                self._reset_counter(key)
+                if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                    self._reset_counter(key)
                 return
 
             plc_tasks = []
@@ -2200,6 +2251,11 @@ class PLCHandler:
                 plc_tasks.append((comp_sig.get('reg'), int(comp_sig.get('on', 1))))
 
             self._dispatch_plc_writes(plc_tasks)
+
+            if current_count >= shot_complete:
+                if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                    self._reset_counter(key)
+
             _log.info('[%s] Complete Single frame %s | registers written: %s', key, current_count, len(list_register))
             _log.info(f'_____________COMPLETE A SINGLE FRAME FROM {key.upper()}_____________')
             _log.info(f'* Restart New Single Frame')
@@ -2322,7 +2378,8 @@ class PLCHandler:
                     reset_sig = dict(self.dict_signal_complete[key]['reset_ok'])
             except KeyError:
                 _log.exception('[%s] Missing complete/reset signal in dict_signal_complete', key)
-                self._reset_counter(key)
+                if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                    self._reset_counter(key)
                 return
 
             if all_registers:
@@ -2335,7 +2392,8 @@ class PLCHandler:
                 self._safe_write_plc(str(reset_sig['reg']), int(reset_sig['on']))
 
             self._safe_write_plc(str(comp_sig['reg']), int(comp_sig['on']))
-            self._reset_counter(key)
+            if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                self._reset_counter(key)
             _log.info('[%s] Complete shot %s | registers: %s | %.2fms',
                       key, current_count, len(all_registers), elapsed)
 
@@ -2391,12 +2449,14 @@ class PLCHandler:
     # -----------------------------------------------------------------------
     def handle_result_mode_geji(self, key, values):
         start_time = time.perf_counter()
+        automation_ui = values.get('automation_ui')
         current_count = self._increment_counter(key)
         num_model = values.get('shot', {}).get(str(current_count))
         device = values.get('device')
         if not device:
             _log.error('[handle_result_mode_geji][%s] device is None', key)
-            self._reset_counter(key)
+            if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                self._reset_counter(key)
             self._warn("Cảnh báo", "Kiểm tra kết nối thiết bị Camera")
             return
 
@@ -2407,14 +2467,16 @@ class PLCHandler:
 
         if pyuic is None:
             _log.error('[handle_result_mode_geji][%s] pyuic missing for key_model=%s', key, key_model)
-            self._reset_counter(key)
+            if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                self._reset_counter(key)
             return
 
         try:
             raw_image_rgb = device.Retrieve_Image_Buffer()
         except Exception:
             _log.exception('[handle_result_mode_geji][%s] Retrieve_Image_Buffer failed', key)
-            self._reset_counter(key)
+            if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                self._reset_counter(key)
             return
 
         MIRROR_DATA_CAMERA1 = mirror_dev.MIRROR_DATA_CAMERA1
@@ -2425,7 +2487,8 @@ class PLCHandler:
             img, check, dict_data = obj.run(raw_image_rgb)
         except Exception:
             _log.exception('[handle_result_mode_geji][%s] KiemGuong.run failed', key)
-            self._reset_counter(key)
+            if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                self._reset_counter(key)
             return
 
         result_img = img
@@ -2477,7 +2540,8 @@ class PLCHandler:
             self._dispatch_plc_writes(plc_tasks)
 
         elapsed       = (time.perf_counter() - start_time) * 1000
-        self._reset_counter(key)
+        if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+            self._reset_counter(key)
         display_mode = self.get_display_mode()
         display_img = raw_image_rgb if display_mode == "Hide Bounding Boxes" else result_img
         self.signals.update_display.emit(
@@ -2689,7 +2753,8 @@ class PLCHandler:
                                     reset_sig = self._resolve_signal(key, 'component')
                             except KeyError:
                                 _log.exception('[%s] Missing complete/reset signal in dict_signal_complete', key)
-                                self._reset_counter(key)
+                                if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                                    self._reset_counter(key)
                                 continue
 
                             plc_tasks = []
@@ -2713,7 +2778,8 @@ class PLCHandler:
 
                             if plc_tasks:
                                 self._dispatch_plc_writes(plc_tasks)
-                            self._reset_counter(key)
+                            if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                                self._reset_counter(key)
                             _log.info('[%s] Complete Auto Logging Cycle Shot %s | registers written: %s', key, current_count, len(all_registers))
                             _log.info(f'_____________COMPLETE AN AUTO LOGGING CYCLE FRAME FROM {key.upper()}_____________')
                             _log.info(f'* Restart New Cycle')
@@ -2751,6 +2817,11 @@ class PLCHandler:
                         if plc_tasks:
                             self._dispatch_plc_writes(plc_tasks)
                         _log.info('[%s] Complete Auto Logging Single frame %s | registers written: %s', key, current_count, len(list_register or {}))
+
+                        if current_count >= shot_complete:
+                            if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
+                                self._reset_counter(key)
+
 
                     elapsed = (time.perf_counter() - start_time) * 1000
                     display_mode = self.get_display_mode()
@@ -2942,6 +3013,7 @@ class PLCHandler:
     # -----------------------------------------------------------------------
     def cleanup(self):
         self.stop_monitoring()
+        self.stop_monitoring_auto_logging()
 
         # Dừng luồng liên tục và gửi trạng thái OFF cho toàn bộ tín hiệu (Program Signal Ready) của tất cả camera
         if self.processor:
@@ -2960,8 +3032,14 @@ class PLCHandler:
                 if device:
                     try:
                         _log.info("Cleanup: Closing camera %s", key)
-                        device.stop_grabbing_array_class()
-                        device.close_device()
+                        if hasattr(device, 'stop_grabbing_array_class'):
+                            device.stop_grabbing_array_class()
+                        elif hasattr(device, 'stop_grabbing'):
+                            device.stop_grabbing()
+                        if hasattr(device, 'close_thread'):
+                            device.close_thread()
+                        if hasattr(device, 'close_device'):
+                            device.close_device()
                     except Exception:
                         _log.exception("Cleanup: Error closing camera %s", key)
                         pass
@@ -3082,6 +3160,12 @@ class DatabaseManager:
                 _log.info("Added column Discription to `%s`.SHOTXMODEL", self.db)
         except Exception as e:
             _log.debug("SHOTXMODEL add Discription check: %s", e)
+
+        try:
+            from module_3.signal_process import _ensure_counter_shot_setup_schema
+            _ensure_counter_shot_setup_schema(self.cursor, self.connect_db)
+        except Exception as e:
+            _log.debug("counter_shot_setup schema check: %s", e)
 
     def select_database(self):
         """Chọn database làm việc cho phiên kiểm tra"""
@@ -3845,6 +3929,9 @@ class CameraTabManager:
                 _signals_processor.load_shotxmodel_from_db(
                     self.db_manager.cursor, self.db_manager.connect_db, mode_auto_id, str(len(models))
                 )
+                _signals_processor.load_counter_shot(
+                    self.db_manager.cursor, mode_auto_id=mode_auto_id, connect_db=self.db_manager.connect_db
+                )
                 shot_complete, dict_shot = _signals_processor.dict_shotxmodel()
                 cam_key = f'built-in-camera-{camera_name}'
                 if hasattr(self, 'built_in_objects') and cam_key in self.built_in_objects:
@@ -3886,11 +3973,19 @@ class CameraTabManager:
 
         #setup_counter_shot
         def apply_counter_shot_setup():
-            _signals_processor.setup_counter_shot(self.db_manager.cursor, self.db_manager.connect_db, camera_id)
+            _signals_processor.setup_counter_shot(self.db_manager.cursor, self.db_manager.connect_db, item_code_id)
+
+        def load_counter_shot_setup(show_message=True):
+            _signals_processor.load_counter_shot(
+                self.db_manager.cursor,
+                connect_db=self.db_manager.connect_db,
+                item_code_id=item_code_id,
+                show_message=show_message
+            )
 
         self.automation_ui.pushButton_apply_setting_for_counter.clicked.connect(apply_counter_shot_setup)
-        self.automation_ui.pushButton_load_setting_for_counter.clicked.connect(lambda _: _signals_processor.load_counter_shot(self.db_manager.cursor, camera_id))
-        _signals_processor.load_counter_shot(self.db_manager.cursor, camera_id)
+        self.automation_ui.pushButton_load_setting_for_counter.clicked.connect(lambda _: load_counter_shot_setup(show_message=True))
+        load_counter_shot_setup(show_message=False)
         
         #setup_mapping_mode
         self.automation_ui.pushButton_apply_Set_mode.clicked.connect(lambda _: _signals_processor.save_mapping_mode(self.db_manager.cursor, self.db_manager.connect_db, camera_id))
@@ -3967,6 +4062,10 @@ class CameraTabManager:
         if not hasattr(self, 'all_device_tabs'):
             self.all_device_tabs = []
         self.all_device_tabs.append(device_tab)
+        if not hasattr(self, 'manual_device_cameras'):
+            self.manual_device_cameras = {}
+        self.manual_device_cameras[str(camera_name)] = device_camera
+        device_tab.device_camera = device_camera
         self._set_container_widgets_enabled(device_tab, False)
         
         #auto action
@@ -4412,6 +4511,15 @@ class CameraTabManager:
     def cleanup_all_camera_plc_signals(self):
         self.stop_camera_watchdog()
         self.stop_continuous_signals_worker()
+        if hasattr(self, 'manual_device_cameras'):
+            for cam_name, dev_cam in list(self.manual_device_cameras.items()):
+                try:
+                    if hasattr(dev_cam, 'close_thread'):
+                        dev_cam.close_thread()
+                    if hasattr(dev_cam, 'close_device'):
+                        dev_cam.close_device()
+                except Exception:
+                    pass
         if hasattr(self, '_camera_alert_overlay') and self._camera_alert_overlay:
             try:
                 self._camera_alert_overlay.hide_alert()

@@ -26,6 +26,14 @@ class HardwareKeyCheckWorker(QThread):
             is_valid = False
         self.check_finished.emit(bool(is_valid))
 
+    def __del__(self):
+        try:
+            if self.isRunning():
+                self.quit()
+                self.wait(1000)
+        except Exception:
+            pass
+
 
 class HardwareKeyAlertModal(QDialog):
     def __init__(self, main_core, parent=None, countdown_seconds=120):
@@ -249,6 +257,12 @@ class HardwareKeyGuard(QtCore.QObject):
         """Dừng chu trình giám sát."""
         self.is_active = False
         self._schedule_timer.stop()
+        if hasattr(self, '_worker') and self._worker and self._worker.isRunning():
+            try:
+                self._worker.quit()
+                self._worker.wait(1000)
+            except Exception:
+                pass
         if self._alert_dialog and self._alert_dialog.isVisible():
             self._alert_dialog.close()
         _log.info("HardwareKeyGuard đã dừng.")

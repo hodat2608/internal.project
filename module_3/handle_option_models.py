@@ -16,7 +16,7 @@ import cv2, numpy as np
 from pathlib import Path
 from typing import Final, Any, Optional, Dict
 from module_2.StyleSheet import *
-COLUMN_MAPPING: Final[dict[str, str]] = {
+COLUMN_MAPPING: Dict[str, str] = {
     "Label Name":     "`Label_Name`",
     "Enable":        "`Join`",
     "OK ✔":             "`OK`",
@@ -34,7 +34,7 @@ COLUMN_MAPPING: Final[dict[str, str]] = {
 }
 
 # CẤU HÌNH GIÁ TRỊ MẶC ĐỊNH CHO BẢNG THÔNG SỐ MODEL
-DEFAULT_ROW_VALUES: Final[dict[str, Any]] = {
+DEFAULT_ROW_VALUES: Dict[str, Any] = {
     "Enable": True,           # Mặc định có tích vào ô
     "OK ✔": False,            # Mặc định bỏ tích
     "NG ✘": False,            # Mặc định bỏ tích
@@ -434,10 +434,11 @@ class TableSliderController(QtCore.QObject):
     - Lắng nghe sự kiện click hoặc trỏ chuột (hover) trên ô để hiển thị thanh trượt.
     - Ẩn thanh trượt khi cuộn trang, đổi tab, click ra ngoài hoặc click đúp vào ô để gõ phím.
     """
-    def __init__(self, table, model_column):
+    def __init__(self, table, model_column, processor=None):
         super().__init__(table)
         self.table = table
         self.model_column = model_column
+        self.processor = processor
         self.popup = CellSliderPopup(table)
 
         self.hover_timer = QtCore.QTimer(self)
@@ -489,6 +490,9 @@ class TableSliderController(QtCore.QObject):
         try:
             if self._is_valid(self.popup):
                 self.popup.hide()
+            if index.isValid() and index.column() == 0:
+                if self.processor and hasattr(self.processor, 'open_edit_line_dialog'):
+                    self.processor.open_edit_line_dialog(index.row())
         except (RuntimeError, AttributeError):
             pass
 
@@ -613,7 +617,7 @@ class Process_Model:
             self._setup_table_delegates()
             self.format_all_table_items()
             self._setup_column_widths()
-            self.slider_controller = TableSliderController(self.uic.tableView, self.uic.model_column)
+            self.slider_controller = TableSliderController(self.uic.tableView, self.uic.model_column, processor=self)
 
         self.uic.model.itemChanged.connect(self._on_table_item_changed)
         self.uic.is_unlocked = False
@@ -881,6 +885,14 @@ class Process_Model:
         """Hiển thị menu ngữ cảnh chuột phải khi chọn các dòng trên tableView."""
         if hasattr(self, 'slider_controller') and self.slider_controller:
             self.slider_controller.popup.hide()
+
+        # Đảm bảo nếu nhấp chuột vào 1 dòng chưa được chọn thì tự động chọn dòng đó
+        index_at_pos = self.uic.tableView.indexAt(pos)
+        if index_at_pos.isValid():
+            selected_rows = [idx.row() for idx in self.uic.tableView.selectionModel().selectedRows()]
+            if index_at_pos.row() not in selected_rows:
+                self.uic.tableView.selectRow(index_at_pos.row())
+
         selected_indexes = self.uic.tableView.selectionModel().selectedRows()
         if not selected_indexes:
             return
@@ -900,10 +912,105 @@ class Process_Model:
         menu = QtWidgets.QMenu(self.uic.tableView)
         menu.setStyleSheet(show_table_context_menu_style)
 
+        target_row = selected_indexes[0].row()
+        label_target = selected_labels[0]
+        action_edit_line = menu.addAction(f"✏️ Edit Line ({label_target})" if len(selected_labels) == 1 else "✏️ Edit Line (Chỉnh sửa dòng đầu tiên)...")
         action_add_task = menu.addAction(f"➕ Thêm {len(selected_labels)} nhãn đã chọn vào Task Calculator...")
+
         action = menu.exec_(self.uic.tableView.viewport().mapToGlobal(pos))
-        if action == action_add_task:
+        if action == action_edit_line:
+            self.open_edit_line_dialog(target_row)
+        elif action == action_add_task:
             self.add_selected_labels_to_task(selected_labels)
+
+    def open_edit_line_dialog(self, row: int):
+        """Mở UI EditLineDialog để hiển thị và chỉnh sửa toàn bộ thông số của dòng được chọn."""
+        if not hasattr(self.uic, 'model') or self.uic.model is None:
+            return
+        if row < 0 or row >= self.uic.model.rowCount():
+            return
+
+        model = self.uic.model
+        model_column = getattr(self.uic, 'model_column', list(COLUMN_MAPPING.keys()))
+
+        row_data = {}
+        for col, col_name in enumerate(model_column):
+            item = model.item(row, col)
+            if item is not None:
+                if item.isCheckable():
+                    row_data[col_name] = (item.checkState() == Qt.Checked)
+                else:
+                    row_data[col_name] = item.text().strip()
+            else:
+                row_data[col_name] = DEFAULT_ROW_VALUES.get(col_name, "")
+
+        cam_text = self.uic.comboBox_camera_id.currentText() if hasattr(self.uic, 'comboBox_camera_id') else ""
+        model_text = self.uic.comboBox_model_id.currentText() if hasattr(self.uic, 'comboBox_model_id') else ""
+        is_editable = True
+        if hasattr(self.uic, 'tableView') and not self.uic.tableView.isEnabled():
+            is_editable = False
+
+        from module_3.edit_line_dialog import EditLineDialog
+        dlg = EditLineDialog(
+            row_data=row_data,
+            model_column=model_column,
+            camera_name=str(cam_text),
+            model_name=str(model_text),
+            row_index=row,
+            is_editable=is_editable,
+            parent=getattr(self.uic, 'centralwidget', None)
+        )
+        if dlg.exec_() == QtWidgets.QDialog.Accepted:
+            updated_data = dlg.get_updated_values()
+            self._apply_row_updates(row, updated_data)
+
+    def _apply_row_updates(self, row: int, updated_data: dict):
+        """Cập nhật các giá trị đã chỉnh sửa từ EditLineDialog vào model tableView."""
+        if not hasattr(self.uic, 'model') or self.uic.model is None:
+            return
+        if row < 0 or row >= self.uic.model.rowCount():
+            return
+
+        model = self.uic.model
+        model_column = getattr(self.uic, 'model_column', list(COLUMN_MAPPING.keys()))
+
+        model.blockSignals(True)
+        try:
+            font_cell = QtGui.QFont("Segoe UI", 11)
+            font_cell.setBold(True)
+
+            for col, col_name in enumerate(model_column):
+                if col_name in updated_data:
+                    val = updated_data[col_name]
+                    item = model.item(row, col)
+                    if item is None:
+                        item = QStandardItem()
+                        model.setItem(row, col, item)
+
+                    item.setFont(font_cell)
+                    item.setTextAlignment(Qt.AlignCenter)
+
+                    if col_name in [self.keys_mapping[1], self.keys_mapping[2], self.keys_mapping[3]]:
+                        item.setCheckable(True)
+                        is_checked = bool(val)
+                        item.setCheckState(Qt.Checked if is_checked else Qt.Unchecked)
+                    else:
+                        val_str = str(val).strip() if val is not None else ""
+                        if col_name == "Register":
+                            val_str = val_str.upper()
+                        item.setText(val_str)
+        finally:
+            model.blockSignals(False)
+
+        if hasattr(self.uic, '_cached_model_config'):
+            self.uic._cached_model_config = None
+
+        self.format_all_table_items()
+        self._setup_column_widths()
+        _log.info(
+            "Cập nhật thành công thông số dòng %d (Nhãn '%s') qua Edit Line UI",
+            row + 1, updated_data.get("Label Name", "")
+        )
 
     def add_selected_labels_to_task(self, selected_labels: list):
         """Mở popup chọn Task đích để nạp các nhãn đã chọn."""
@@ -1745,6 +1852,12 @@ class Process_Model:
         """Tự động bind hàm xử lý ảnh từ bất cứ phiên bản YOLO nào (V5, V8...) được load."""
         if self.result_model is not None and hasattr(self.result_model, 'run_model'):
             self.process_image_func = self.result_model.run_model
+            if hasattr(self.result_model, 'warmup') and hasattr(self.uic, 'comboBox_imgsz'):
+                try:
+                    cur_sz = int(self.uic.comboBox_imgsz.currentText() or 640)
+                    self.result_model.warmup(imgsz=cur_sz)
+                except Exception as e:
+                    _log.debug("Warmup during use_model: %s", e)
             print('activated by run_model')
         else:
             self.process_image_func = None
@@ -1901,7 +2014,8 @@ class Process_Model:
             WHERE item_code_id = %s
         """,(item_code_id,))
         conn = getattr(connection, 'connection', connection)
-        if result_cursor := cursor.fetchall():
+        result_cursor = cursor.fetchall()
+        if result_cursor:
             cursor.execute("""
                 UPDATE mode_display
                 SET display_mode = %s, layout_mode = %s,show_layout = %s
@@ -1921,7 +2035,8 @@ class Process_Model:
             SELECT display_mode, layout_mode,show_layout FROM mode_display
             WHERE item_code_id = %s
         """,(item_code_id,))
-        if result_cursor := cursor.fetchone():
+        result_cursor = cursor.fetchone()
+        if result_cursor:
             display_mode, layout_mode,show_layout = result_cursor
             ui.comboBox_display_mode.setCurrentText(display_mode)
             ui.comboBox_layout_mode_by.setCurrentText(layout_mode)
@@ -1962,13 +2077,15 @@ class Process_Camera_Device:
                     """, (item_code_id, camera_name))
                 
             result_camera_id = self.cursor.fetchone() 
-            if (camera_id := result_camera_id[0] if result_camera_id else None):
+            camera_id = result_camera_id[0] if result_camera_id else None
+            if camera_id:
                 self.cursor.execute("""
                     SELECT id FROM MODE_AUTO 
                     WHERE mode_name = %s AND camera_id = %s 
                 """, (mode_name,camera_id))
                 mode_row = self.cursor.fetchone()
-                if mode_row and (mode_id := mode_row[0]):
+                mode_id = mode_row[0] if mode_row else None
+                if mode_id:
                     self.cursor.execute("""
                     SELECT * FROM USER_SET_CAMERA 
                     WHERE mode_id = %s

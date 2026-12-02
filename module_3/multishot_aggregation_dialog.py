@@ -55,13 +55,24 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
         self.connection = connection
 
         self.setWindowTitle("Cấu Hình Tổng Hợp Phế Phẩm Đa Shot (Cross-Shot Defect Aggregation)")
-        self.resize(720, 680)
+        self.setFont(QFont("Segoe UI", 10))
+        self.resize(820, 780)
         self.setMinimumSize(680, 620)
 
         self._init_ui()
         self._load_data_to_form()
 
     def _init_ui(self):
+        self.setStyleSheet("""
+            QDialog {
+                font-family: 'Segoe UI', Arial, sans-serif;
+                font-size: 10pt;
+            }
+            QLabel, QLineEdit, QComboBox, QSpinBox, QCheckBox, QPushButton, QGroupBox {
+                font-family: 'Segoe UI', Arial, sans-serif;
+                font-size: 10pt;
+            }
+        """)
         main_layout = QtWidgets.QVBoxLayout(self)
         main_layout.setContentsMargins(18, 16, 18, 16)
         main_layout.setSpacing(12)
@@ -83,7 +94,7 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
             font-weight: bold;
             padding: 4px 10px;
             border-radius: 6px;
-            font-size: 11px;
+            font-size: 10pt;
         """)
         header_layout.addWidget(badge_cam)
         main_layout.addLayout(header_layout)
@@ -194,7 +205,7 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
             border-left: 3px solid #3b82f6;
             color: #334155;
             padding: 6px 10px;
-            font-size: 11px;
+            font-size: 10pt;
             border-radius: 0 4px 4px 0;
         """)
         layout_rule.addRow(self.lbl_rule_hint)
@@ -247,7 +258,7 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
         # Bottom Buttons
         bottom_layout = QtWidgets.QHBoxLayout()
         lbl_guide = QtWidgets.QLabel("💡 Lưu ý: Hệ thống sẽ tự động cập nhật vào bộ nhớ RAM chạy tức thì mà không cần khởi động lại.")
-        lbl_guide.setStyleSheet("color: #64748b; font-size: 11px;")
+        lbl_guide.setStyleSheet("color: #64748b; font-size: 10pt;")
         bottom_layout.addWidget(lbl_guide)
 
         bottom_layout.addStretch()
@@ -261,6 +272,7 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
                 border: 1px solid #cbd5e1;
                 border-radius: 6px;
                 font-weight: 600;
+                font-size: 10pt;
             }
             QPushButton:hover { background-color: #e2e8f0; color: #0f172a; }
         """)
@@ -276,7 +288,7 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
                 border: none;
                 border-radius: 6px;
                 font-weight: bold;
-                font-size: 13px;
+                font-size: 10pt;
             }
             QPushButton:hover { background-color: #6d28d9; }
         """)

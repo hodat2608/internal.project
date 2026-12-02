@@ -84,13 +84,32 @@ class Initial_Device(QObject):
         self.isGrabbing = False
         self.isCalibMode = False
         self.task = queue.Queue()
-        self.thread = QThread()
+        self.thread = QThread(self)
         self.worker = CameraWorker(self)
         self.worker.moveToThread(self.thread)
         self.thread.start()
         self.worker.image_ready.connect(self._display_image_to_ui)
         self.worker.mirror_image_ready.connect(self._display_mirror_image)
         self.list_size = []
+
+    def close_thread(self):
+        """Dừng luồng CameraWorker an toàn trước khi hủy đối tượng hoặc tắt app."""
+        try:
+            if hasattr(self, 'worker') and self.worker:
+                self.worker.stop_stream_mirror()
+            if hasattr(self, 'thread') and self.thread and self.thread.isRunning():
+                self.thread.quit()
+                if not self.thread.wait(1500):
+                    self.thread.terminate()
+                    self.thread.wait(500)
+        except Exception:
+            pass
+
+    def __del__(self):
+        try:
+            self.close_thread()
+        except Exception:
+            pass
 
     @pyqtSlot(object)
     def _display_mirror_image(self, img):
@@ -345,6 +364,7 @@ class Initial_Device(QObject):
             self.isOpen = False
         self.isGrabbing = False
         self.enable_controls()
+        self.close_thread()
 
     def set_continue_mode(self):
         print('continue mode is oprating')
