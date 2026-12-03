@@ -1,3 +1,4 @@
+import select
 import socket
 import time
 import threading
@@ -175,6 +176,8 @@ class KeyenceClient:
                 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 s.settimeout(self.timeout)
                 try:
+                    # Tắt Nagle's algorithm để các lệnh ghi ngắn (WR MR100 1\r) đi xuống PLC ngay lập tức (<1ms)
+                    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                     s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                     if hasattr(socket, 'SIO_KEEPALIVE_VALS'):
                         s.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 2000, 1000))
@@ -340,22 +343,52 @@ class KeyenceClient:
     #     else:
     #         return self.write_dm_binary(addr, values)
 
+    def _drain_socket_buffer(self):
+        """Dọn sạch các byte phản hồi cũ còn sót trong buffer TCP (nếu có) trước khi gửi lệnh mới."""
+        if self.sock is None:
+            return
+        try:
+            while True:
+                ready, _, _ = select.select([self.sock], [], [], 0.0)
+                if not ready:
+                    break
+                stale = self.sock.recv(4096)
+                if not stale:
+                    break
+        except Exception:
+            pass
+
+    def _recv_line(self):
+        """Đọc trọn vẹn một dòng phản hồi kết thúc bằng '\\n' (hoặc '\\r\\n') từ Keyence PLC."""
+        buf = bytearray()
+        deadline = time.perf_counter() + self.timeout
+        while True:
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0:
+                break
+            chunk = self.sock.recv(1024)
+            if not chunk:
+                return None
+            buf.extend(chunk)
+            if b'\n' in buf or b'\r' in buf:
+                break
+        return bytes(buf) if buf else None
+
     def read_plc(self, data):
         try:
             with self.locked:
                 if self.sock is None:
                     return None
-                a = 'RD '
-                c = '\x0D'
-                d = a + str(data) + c
-                datasend = d.encode("UTF-8")
-                self.sock.sendall(datasend)
-                res = self.sock.recv(1024)
+                self._drain_socket_buffer()
+                d = 'RD ' + str(data) + '\x0D'
+                self.sock.sendall(d.encode("UTF-8"))
+                res = self._recv_line()
                 if not res:
                     return None
-                datadeco = res.decode("UTF-8")
-                data1 = int(datadeco)
-                return data1
+                datadeco = res.decode("UTF-8", errors="ignore").strip()
+                if not datadeco:
+                    return None
+                return int(datadeco)
         except Exception:
             return None
 
@@ -364,17 +397,20 @@ class KeyenceClient:
             with self.locked:
                 if self.sock is None:
                     return None
-                a = 'WR '
-                b = ' '
-                c = '\x0D'
-                d = a + str(register) + b + str(data) + c
-                datasend = d.encode("UTF-8")
-                self.sock.sendall(datasend)
-                datares = self.sock.recv(1024)
+                self._drain_socket_buffer()
+                d = 'WR ' + str(register) + ' ' + str(data) + '\x0D'
+                self.sock.sendall(d.encode("UTF-8"))
+                datares = self._recv_line()
                 if not datares:
+                    _log.warning("[KeyenceClient] write_plc(%s, %s) không nhận được phản hồi từ PLC", register, data)
+                    return None
+                resp_str = datares.decode("UTF-8", errors="ignore").strip().upper()
+                if not resp_str.startswith("OK"):
+                    _log.warning("[KeyenceClient] write_plc(%s, %s) bị PLC từ chối/lỗi: resp=%r", register, data, resp_str)
                     return None
                 return datares
-        except Exception:
+        except Exception as e:
+            _log.warning("[KeyenceClient] write_plc(%s, %s) exception: %s", register, data, e)
             return None
 
 

@@ -636,7 +636,20 @@ class Process_Model:
                 self.uic.pushButton_config_history.setToolTip("🕒 Xem Lịch Sử Cấu Hình, So Sánh Diff & Rollback")
                 self.uic.horizontalLayout.addWidget(self.uic.pushButton_config_history)
 
+        if hasattr(self.uic, 'comboBox_imgsz'):
+            self.uic.comboBox_imgsz.currentTextChanged.connect(self._on_imgsz_changed_warmup)
+
         self.set_ui_enabled(False)
+
+    def _on_imgsz_changed_warmup(self, text):
+        """Tự động chạy detect ảnh đen làm nóng lại model nếu người dùng đổi imgsz trên UI."""
+        if self.result_model is not None and hasattr(self.result_model, 'warmup'):
+            try:
+                sz = int(str(text).strip())
+                conf_val = int(self.uic.spinBox_confidenc_score.value()) / 100.0 if hasattr(self.uic, 'spinBox_confidenc_score') else 0.25
+                self.result_model.warmup(imgsz=sz, conf=conf_val)
+            except Exception as e:
+                _log.debug("_on_imgsz_changed_warmup: %s", e)
 
     def _setup_table_view_style(self):
         if not hasattr(self.uic, 'tableView') or self.uic.tableView is None:
@@ -917,14 +930,34 @@ class Process_Model:
         action_edit_line = menu.addAction(f"✏️ Edit Line ({label_target})" if len(selected_labels) == 1 else "✏️ Edit Line (Chỉnh sửa dòng đầu tiên)...")
         action_add_task = menu.addAction(f"➕ Thêm {len(selected_labels)} nhãn đã chọn vào Task Calculator...")
 
-        action = menu.exec_(self.uic.tableView.viewport().mapToGlobal(pos))
+        try:
+            action = menu.exec_(self.uic.tableView.viewport().mapToGlobal(pos))
+        finally:
+            menu.hide()
+            menu.setParent(None)
+            menu.deleteLater()
+
         if action == action_edit_line:
             self.open_edit_line_dialog(target_row)
         elif action == action_add_task:
             self.add_selected_labels_to_task(selected_labels)
 
+    def _get_top_level_window(self):
+        """Trả về cửa sổ top-level thực sự (Core Parameter Module) thay vì centralwidget nhúng trong Tab."""
+        if hasattr(self.uic, 'tableView') and self.uic.tableView is not None:
+            win = self.uic.tableView.window()
+            if win is not None:
+                return win
+        if hasattr(self.uic, 'centralwidget') and self.uic.centralwidget is not None:
+            win = self.uic.centralwidget.window()
+            if win is not None:
+                return win
+        return None
+
     def open_edit_line_dialog(self, row: int):
         """Mở UI EditLineDialog để hiển thị và chỉnh sửa toàn bộ thông số của dòng được chọn."""
+        if getattr(self, '_is_edit_line_open', False):
+            return
         if not hasattr(self.uic, 'model') or self.uic.model is None:
             return
         if row < 0 or row >= self.uic.model.rowCount():
@@ -950,19 +983,33 @@ class Process_Model:
         if hasattr(self.uic, 'tableView') and not self.uic.tableView.isEnabled():
             is_editable = False
 
-        from module_3.edit_line_dialog import EditLineDialog
-        dlg = EditLineDialog(
-            row_data=row_data,
-            model_column=model_column,
-            camera_name=str(cam_text),
-            model_name=str(model_text),
-            row_index=row,
-            is_editable=is_editable,
-            parent=getattr(self.uic, 'centralwidget', None)
-        )
-        if dlg.exec_() == QtWidgets.QDialog.Accepted:
-            updated_data = dlg.get_updated_values()
-            self._apply_row_updates(row, updated_data)
+        self._is_edit_line_open = True
+        dlg = None
+        try:
+            from module_3.edit_line_dialog import EditLineDialog
+            dlg = EditLineDialog(
+                row_data=row_data,
+                model_column=model_column,
+                camera_name=str(cam_text),
+                model_name=str(model_text),
+                row_index=row,
+                is_editable=is_editable,
+                parent=self._get_top_level_window()
+            )
+            if dlg.exec_() == QtWidgets.QDialog.Accepted:
+                updated_data = dlg.get_updated_values()
+                self._apply_row_updates(row, updated_data)
+        finally:
+            if dlg is not None:
+                try:
+                    dlg.hide()
+                    dlg.close()
+                    dlg.setParent(None)
+                    dlg.deleteLater()
+                    QtWidgets.QApplication.processEvents()
+                except Exception:
+                    pass
+            self._is_edit_line_open = False
 
     def _apply_row_updates(self, row: int, updated_data: dict):
         """Cập nhật các giá trị đã chỉnh sửa từ EditLineDialog vào model tableView."""
@@ -1194,11 +1241,18 @@ class Process_Model:
             from module_3.auth_dialog import EnterpriseAuthDialog
             dlg = EnterpriseAuthDialog(
                 cursor=cursor,
-                parent=getattr(self.uic, 'centralwidget', None),
+                parent=self._get_top_level_window(),
                 system_context="Cấu Hình Tham Số Mô Hình (Model Options)"
             )
-            if dlg.exec_() == QtWidgets.QDialog.Accepted:
-                is_auth, username, role = dlg.get_auth_result()
+            try:
+                accepted = (dlg.exec_() == QtWidgets.QDialog.Accepted)
+                auth_result = dlg.get_auth_result() if accepted else (False, None, None)
+            finally:
+                dlg.hide()
+                dlg.setParent(None)
+                dlg.deleteLater()
+            if accepted:
+                is_auth, username, role = auth_result
                 if not is_auth:
                     return False
 
@@ -1456,8 +1510,19 @@ class Process_Model:
 
         model_runtime = self.uic.comboBox_model_runtime.currentText()
         device = self.uic.comboBox_device_gpu.currentText()
+        try:
+            cur_sz = int(self.uic.comboBox_imgsz.currentText() or 640) if hasattr(self.uic, 'comboBox_imgsz') else 640
+        except Exception:
+            cur_sz = 640
+        try:
+            cur_conf = int(self.uic.spinBox_confidenc_score.value()) / 100.0 if hasattr(self.uic, 'spinBox_confidenc_score') else 0.25
+        except Exception:
+            cur_conf = 0.25
 
-        factory_result = YoloFactory.load_model(source_model, task_model, model_runtime, self.file_path, device)
+        factory_result = YoloFactory.load_model(
+            source_model, task_model, model_runtime, self.file_path, device,
+            imgsz=cur_sz, conf=cur_conf
+        )
 
         if factory_result.get("success"):
             self.path_object = factory_result.get("path_object")
@@ -1622,13 +1687,17 @@ class Process_Model:
                 current_user=curr_user,
                 current_role=curr_role,
                 context_info=context_str,
-                parent=getattr(self.uic, 'centralwidget', None)
+                parent=self._get_top_level_window()
             )
-            if reason_dlg.exec_() != QtWidgets.QDialog.Accepted:
-                _log.info("Người dùng đã hủy lưu thông số (Không nhập lý do thay đổi)")
-                return
-
-            change_reason, is_golden = reason_dlg.get_reason_and_golden()
+            try:
+                if reason_dlg.exec_() != QtWidgets.QDialog.Accepted:
+                    _log.info("Người dùng đã hủy lưu thông số (Không nhập lý do thay đổi)")
+                    return
+                change_reason, is_golden = reason_dlg.get_reason_and_golden()
+            finally:
+                reason_dlg.hide()
+                reason_dlg.setParent(None)
+                reason_dlg.deleteLater()
             weight_path_input = self.uic.lineEdit_weight_pytorch.text().strip()
             if weight_path_input and not os.path.isabs(weight_path_input):
                 full_weight_path = os.path.join(WEIGHTS_DIR, weight_path_input)
@@ -1807,9 +1876,15 @@ class Process_Model:
             initial_category='MODEL_PARAMS',
             initial_camera_id=cam_text,
             initial_model_id=model_id,
-            parent=getattr(self.uic, 'centralwidget', None)
+            parent=self._get_top_level_window()
         )
-        if dlg.exec_() == QtWidgets.QDialog.Accepted:
+        try:
+            accepted = (dlg.exec_() == QtWidgets.QDialog.Accepted)
+        finally:
+            dlg.hide()
+            dlg.setParent(None)
+            dlg.deleteLater()
+        if accepted:
             # Nếu vừa thực hiện Rollback, tự động tải lại bảng dữ liệu giao diện
             self.load_data_injection_safe()
 
@@ -1855,7 +1930,8 @@ class Process_Model:
             if hasattr(self.result_model, 'warmup') and hasattr(self.uic, 'comboBox_imgsz'):
                 try:
                     cur_sz = int(self.uic.comboBox_imgsz.currentText() or 640)
-                    self.result_model.warmup(imgsz=cur_sz)
+                    cur_conf = int(self.uic.spinBox_confidenc_score.value()) / 100.0 if hasattr(self.uic, 'spinBox_confidenc_score') else 0.25
+                    self.result_model.warmup(imgsz=cur_sz, conf=cur_conf)
                 except Exception as e:
                     _log.debug("Warmup during use_model: %s", e)
             print('activated by run_model')
@@ -1947,8 +2023,19 @@ class Process_Model:
                 self.uic.checkBox_OK_image_detected.setChecked(save_ok_detected)
                 self.uic.lineEdit_logging_image.setText(folder_image_logging)
 
-                # Gọi Factory xử lý toàn bộ logic khởi tạo Model
-                factory_result = YoloFactory.load_model(source, task, model_runtime, weight_path, device)
+                # Gọi Factory xử lý toàn bộ logic khởi tạo Model (kèm chạy detect ảnh đen theo đúng imgsz/conf)
+                try:
+                    cur_sz = int(size_value) if size_value else 640
+                except Exception:
+                    cur_sz = 640
+                try:
+                    cur_conf = int(conf_value) / 100.0 if conf_value is not None else 0.25
+                except Exception:
+                    cur_conf = 0.25
+                factory_result = YoloFactory.load_model(
+                    source, task, model_runtime, weight_path, device,
+                    imgsz=cur_sz, conf=cur_conf
+                )
                 if factory_result.get("success"):
                     self.path_object = factory_result.get("path_object")
                     self.model_loader = factory_result.get("model_loader")

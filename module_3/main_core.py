@@ -471,6 +471,100 @@ class PLCHandler:
             # _log.exception("[PLCHandler] _safe_write_plc failed: register=%s value=%s", register, value)
             return None
 
+    def _write_plc_guaranteed(
+        self,
+        register: str,
+        value,
+        max_retries: int = 3,
+        verify_readback: bool = True,
+        retry_delay: float = 0.015
+    ) -> bool:
+        """
+        Ghi thanh ghi PLC bắt buộc có bảo đảm (dành cho các tín hiệu thiết yếu như gate, busy, ready):
+        1. Kiểm tra phản hồi ACK ('OK') từ driver PLC.
+        2. Đọc lại thanh ghi (Read-Back Verification) để khẳng định giá trị thực tế trên PLC == target_val.
+        3. Tự động thử lại tối đa max_retries lần nếu ghi lỗi hoặc giá trị đọc lại chưa khớp.
+        """
+        reg = str(register or '').strip()
+        if not reg:
+            return False
+        if value is None:
+            return False
+        val_str = str(value).strip()
+        if val_str == "" or val_str.lower() in ("none", "no value", "null"):
+            return False
+        try:
+            target_val = int(value)
+        except (ValueError, TypeError):
+            return False
+
+        # Chế độ mô phỏng qua LOG file
+        if self.is_indirect_log_mode():
+            for attempt in range(1, max_retries + 1):
+                res = self._safe_write_plc_log(reg, target_val)
+                if res is not None:
+                    if not verify_readback:
+                        return True
+                    rb = self._safe_read_plc_log(reg)
+                    try:
+                        if rb is not None and int(rb) == target_val:
+                            return True
+                    except (ValueError, TypeError):
+                        pass
+                if attempt < max_retries:
+                    time.sleep(retry_delay)
+            _log.error("[_write_plc_guaranteed][LOG] ❌ THẤT BẠI sau %d lần thử ghi %s=%s", max_retries, reg, target_val)
+            return False
+
+        for attempt in range(1, max_retries + 1):
+            write_res = self._safe_write_plc(reg, target_val)
+            ack_ok = False
+            if write_res is not None and write_res is not False:
+                if isinstance(write_res, (bytes, bytearray)):
+                    resp_str = write_res.decode('utf-8', errors='ignore').strip().upper()
+                    ack_ok = resp_str.startswith('OK')
+                elif isinstance(write_res, str):
+                    resp_str = write_res.strip().upper()
+                    ack_ok = resp_str.startswith('OK')
+                else:
+                    ack_ok = True
+
+            if ack_ok:
+                if not verify_readback:
+                    return True
+                read_val = self._safe_read_plc(reg)
+                try:
+                    if read_val is not None and int(read_val) == target_val:
+                        if attempt > 1:
+                            _log.info(
+                                "[_write_plc_guaranteed] Khôi phục ghi %s=%s thành công ở lần thử %d/%d (Read-back OK)",
+                                reg, target_val, attempt, max_retries
+                            )
+                        return True
+                    _log.warning(
+                        "[_write_plc_guaranteed] Read-back không khớp cho %s (kỳ vọng=%s, đọc lại=%s) - lần thử %d/%d",
+                        reg, target_val, read_val, attempt, max_retries
+                    )
+                except (ValueError, TypeError):
+                    _log.warning(
+                        "[_write_plc_guaranteed] Read-back giá trị lỗi cho %s (đọc lại=%r) - lần thử %d/%d",
+                        reg, read_val, attempt, max_retries
+                    )
+            else:
+                _log.warning(
+                    "[_write_plc_guaranteed] Ghi %s=%s không nhận được ACK OK (resp=%r) - lần thử %d/%d",
+                    reg, target_val, write_res, attempt, max_retries
+                )
+
+            if attempt < max_retries:
+                time.sleep(retry_delay)
+
+        _log.error(
+            "[_write_plc_guaranteed] ❌ THẤT BẠI hoàn toàn sau %d lần thử ghi %s=%s!",
+            max_retries, reg, target_val
+        )
+        return False
+
     def _safe_read_plc_log(self, register: str):
         """Đọc PLC từ file log mô phỏng (trigger_{register}.txt), log lỗi thay vì để exception âm thầm."""
         # 1. Nếu driver_loader có hàm read_plc_log thì ưu tiên gọi
@@ -1679,30 +1773,56 @@ class PLCHandler:
             return
 
         camera = camera.removeprefix('built-in-')
+
+        # Kiểm tra nhanh xem camera đã mở / đã kết nối phần cứng hay chưa
+        # (chế độ Manual / Offline thường chưa kết nối phần cứng camera hoặc PLC).
         try:
-            if hasattr(device, 'stop_grabbing_array_class'):
-                device.stop_grabbing_array_class()
-            elif hasattr(device, 'stop_grabbing_public_class'):
-                device.stop_grabbing_public_class()
-            elif hasattr(device, 'stop_grabbing'):
-                device.stop_grabbing()
+            is_open_flag = getattr(device, 'isOpen', None)
+            has_uninit_hik = hasattr(device, 'obj_cam_operation') and (
+                device.obj_cam_operation is None or isinstance(device.obj_cam_operation, int)
+            )
+            has_uninit_basler = hasattr(device, 'camera') and device.camera is None and is_open_flag is False
+            if is_open_flag is False or has_uninit_hik or has_uninit_basler:
+                _log.info(
+                    '[set_index_user] Bỏ qua set UserSet%s (Mode: %s) cho %s vì camera chưa mở hoặc chưa kết nối phần cứng',
+                    index, current_mode, camera,
+                )
+                return
+        except Exception:
+            pass
 
-            if hasattr(device, 'set_user_selector_class'):
-                device.set_user_selector_class(user_index=index)
-            elif hasattr(device, 'user_set_load_public_class'):
-                device.user_set_load_public_class()
+        try:
+            try:
+                if hasattr(device, 'stop_grabbing_array_class'):
+                    device.stop_grabbing_array_class()
+                elif hasattr(device, 'stop_grabbing_public_class'):
+                    device.stop_grabbing_public_class()
+                elif hasattr(device, 'stop_grabbing'):
+                    device.stop_grabbing()
+            except Exception as e:
+                _log.warning('[set_index_user] stop_grabbing bỏ qua trên %s (Mode: %s): %s', camera, current_mode, e)
 
-            if hasattr(device, 'start_grabbing_array_class'):
-                device.start_grabbing_array_class()
-            elif hasattr(device, 'start_grabbing_public_class'):
-                device.start_grabbing_public_class()
-            elif hasattr(device, 'start_grabbing'):
-                device.start_grabbing()
+            try:
+                if hasattr(device, 'set_user_selector_class'):
+                    device.set_user_selector_class(user_index=index)
+                elif hasattr(device, 'user_set_load_public_class'):
+                    device.user_set_load_public_class()
+            except Exception as e:
+                _log.warning('[set_index_user] set_user_selector bỏ qua trên %s (Mode: %s): %s', camera, current_mode, e)
+
+            try:
+                if hasattr(device, 'start_grabbing_array_class'):
+                    device.start_grabbing_array_class()
+                elif hasattr(device, 'start_grabbing_public_class'):
+                    device.start_grabbing_public_class()
+                elif hasattr(device, 'start_grabbing'):
+                    device.start_grabbing()
+            except Exception as e:
+                _log.warning('[set_index_user] start_grabbing bỏ qua trên %s (Mode: %s): %s', camera, current_mode, e)
 
             _log.info('UserSet%s from Mode: %s in %s loaded successfully', index, current_mode, camera)
-        except Exception:
-            _log.exception('[set_index_user] UserSet%s from Mode: %s in %s failed', index, current_mode, camera)
-            self._warn("Lỗi Camera", f"Không thể set user selector: camera={camera} mode={current_mode}")
+        except Exception as e:
+            _log.warning('[set_index_user] UserSet%s from Mode: %s in %s skipped/failed: %s', index, current_mode, camera, e)
 
     # -----------------------------------------------------------------------
     # Main trigger loop
@@ -1908,39 +2028,81 @@ class PLCHandler:
             pass
         return cfg
 
-    def _apply_signal_phase(self, cfg: dict, signals: dict, phase: str, sig_keys: list) -> None:
+    def _apply_signal_phase(self, cfg: dict, signals: dict, phase: str, sig_keys: list, key: str = "") -> tuple:
+        """
+        Thực thi ghi tuần tự các tín hiệu bắt buộc (gate, busy, ready) trong pha 'pre' hoặc 'post'
+        theo đúng thứ tự ordinal, sử dụng cơ chế ghi đảm bảo (ACK 'OK' + Read-Back Verify + Retry).
+        Trả về (all_ok: bool, failed_signals: list).
+        """
+        t_phase_start = time.perf_counter()
         tasks = []
+        missing_signals = []
         for sig_key in sig_keys:
             phase_cfg = cfg.get(sig_key, {}).get(phase, {})
             if not phase_cfg.get('enabled'):
                 continue
             sig = signals.get(sig_key)
             if not sig:
+                missing_signals.append(sig_key)
+                _log.warning(
+                    "[_apply_signal_phase][%s] Pha '%s': Tín hiệu '%s' được bật nhưng không tìm thấy trong dict_signal_complete!",
+                    key, phase, sig_key
+                )
+                continue
+            reg = str(sig.get('reg', '') or '').strip()
+            if not reg:
+                missing_signals.append(sig_key)
+                _log.warning(
+                    "[_apply_signal_phase][%s] Pha '%s': Tín hiệu '%s' không có địa chỉ thanh ghi PLC!",
+                    key, phase, sig_key
+                )
                 continue
             try:
                 ordinal = int(phase_cfg.get('ordinal', 0))
             except (ValueError, TypeError):
                 ordinal = 0
-            tasks.append((ordinal, sig_key, phase_cfg, sig))
+            tasks.append((ordinal, sig_key, phase_cfg, reg))
 
         tasks.sort(key=lambda x: x[0])
 
-        for ordinal, sig_key, phase_cfg, sig in tasks:
-            delay = phase_cfg.get('delay', 0.0)
-            value = phase_cfg.get('value', 0)
-            reg   = str(sig.get('reg', ''))
-            if not reg:
-                continue
-            write = self._safe_write_plc
-            
+        failed_signals = list(missing_signals)
+        written_summary = []
+
+        for ordinal, sig_key, phase_cfg, reg in tasks:
+            delay = float(phase_cfg.get('delay', 0.0) or 0.0)
+            value = int(phase_cfg.get('value', 0))
+
             if phase_cfg.get('before'):
                 if delay > 0:
                     time.sleep(delay)
-                write(reg, int(value))
+                ok = self._write_plc_guaranteed(reg, value, max_retries=3, verify_readback=True)
             elif phase_cfg.get('after'):
-                write(reg, int(value))
+                ok = self._write_plc_guaranteed(reg, value, max_retries=3, verify_readback=True)
                 if delay > 0:
                     time.sleep(delay)
+            else:
+                # Nhánh dự phòng: enabled=True nhưng không tích cả before lẫn after -> vẫn phải ghi ngay!
+                ok = self._write_plc_guaranteed(reg, value, max_retries=3, verify_readback=True)
+
+            if ok:
+                written_summary.append(f"{sig_key}({reg})={value}")
+            else:
+                failed_signals.append(f"{sig_key}({reg})={value}")
+
+        elapsed_ms = (time.perf_counter() - t_phase_start) * 1000.0
+        if failed_signals:
+            _log.error(
+                "[_apply_signal_phase][%s] ❌ Pha '%s' có tín hiệu lỗi: %s | Đã ghi OK: %s (%.1fms)",
+                key, phase, failed_signals, written_summary, elapsed_ms
+            )
+            return False, failed_signals
+
+        if written_summary:
+            _log.info(
+                "[_apply_signal_phase][%s] ✅ Pha '%s' xác nhận thành công (ACK+ReadBack): %s (%.1fms)",
+                key, phase, ", ".join(written_summary), elapsed_ms
+            )
+        return True, []
 
     def handle_camera_disconnect(self, key):
         """
@@ -2018,30 +2180,57 @@ class PLCHandler:
                     time.sleep(delay)
             return None
 
-        self._apply_signal_phase(capture_cfg, signals, 'pre', ['gate', 'busy', 'ready'])
+        # Tạm khóa luồng ContinuousPLCSignalsWorker không ghi đè gate/busy/ready trong suốt chu kỳ chụp
+        if self.processor and hasattr(self.processor, 'pause_camera_continuous_signals'):
+            self.processor.pause_camera_continuous_signals(key)
 
-        raw_image_rgb = grab_with_retry()
+        try:
+            pre_ok, pre_failed = self._apply_signal_phase(
+                capture_cfg, signals, 'pre', ['gate', 'busy', 'ready'], key=key
+            )
+            if not pre_ok:
+                _log.error(
+                    "[take_image][%s] ❌ Ghi tín hiệu pha PRE thất bại: %s",
+                    key, pre_failed
+                )
+                if self.layer_core and hasattr(self.layer_core, 'notify_plc_communication_error'):
+                    self.layer_core.notify_plc_communication_error()
 
-        if raw_image_rgb is None:
-            _log.warning('[%s] First grab failed — attempting camera soft reset...', key)
-            try:
-                device.stop_grabbing_array_class()
-                time.sleep(0.1)
-                device.start_grabbing_array_class()
-                time.sleep(0.1)
-            except Exception as e:
-                _log.error('[%s] Camera soft reset failed: %s', key, e)
             raw_image_rgb = grab_with_retry()
 
-        if raw_image_rgb is None:
-            _log.error('[%s] Lấy ảnh từ camera thất bại (Mất kết nối Camera / lỗi phần cứng)!', key)
-            self.handle_camera_disconnect(key)
-            return None
+            if raw_image_rgb is None:
+                _log.warning('[%s] First grab failed — attempting camera soft reset...', key)
+                try:
+                    device.stop_grabbing_array_class()
+                    time.sleep(0.1)
+                    device.start_grabbing_array_class()
+                    time.sleep(0.1)
+                except Exception as e:
+                    _log.error('[%s] Camera soft reset failed: %s', key, e)
+                raw_image_rgb = grab_with_retry()
 
-        self._ensure_camera_connected_status(key)
-        self._apply_signal_phase(capture_cfg, signals, 'post', ['gate', 'busy', 'ready'])
+            if raw_image_rgb is None:
+                _log.error('[%s] Lấy ảnh từ camera thất bại (Mất kết nối Camera / lỗi phần cứng)!', key)
+                self.handle_camera_disconnect(key)
+                return None
 
-        return raw_image_rgb
+            self._ensure_camera_connected_status(key)
+            post_ok, post_failed = self._apply_signal_phase(
+                capture_cfg, signals, 'post', ['gate', 'busy', 'ready'], key=key
+            )
+            if not post_ok:
+                _log.error(
+                    "[take_image][%s] ❌ Ghi tín hiệu pha POST thất bại: %s",
+                    key, post_failed
+                )
+                if self.layer_core and hasattr(self.layer_core, 'notify_plc_communication_error'):
+                    self.layer_core.notify_plc_communication_error()
+
+            return raw_image_rgb
+        finally:
+            # Mở lại luồng ContinuousPLCSignalsWorker sau khi kết thúc pha post (kể cả khi gặp lỗi)
+            if self.processor and hasattr(self.processor, 'resume_camera_continuous_signals'):
+                self.processor.resume_camera_continuous_signals(key)
 
     # -----------------------------------------------------------------------
     # handler counter shot
@@ -4441,7 +4630,35 @@ class CameraTabManager:
                 self._write_camera_signals_now(new_signals, current_status)
                 _log.info("[reload_camera_program_signals] Đã cập nhật %s tín hiệu liên tục cho Camera %s", len(new_signals), camera_name)
 
-    def _write_camera_signals_now(self, plc_signals, status: bool, continuous_only: bool = False):
+    def _normalize_cam_key(self, key) -> str:
+        return str(key).replace('built-in-camera-', '').replace('built-in-', '').replace('camera-', '').strip()
+
+    def pause_camera_continuous_signals(self, key):
+        """Tạm khóa luồng heartbeat ContinuousPLCSignalsWorker không ghi đè gate/busy/ready trong lúc camera đang chụp."""
+        if not hasattr(self, '_continuous_signals_lock'):
+            self._continuous_signals_lock = threading.RLock()
+        if not hasattr(self, '_capturing_cameras'):
+            self._capturing_cameras = set()
+        cam_norm = self._normalize_cam_key(key)
+        with self._continuous_signals_lock:
+            self._capturing_cameras.add(cam_norm)
+
+    def resume_camera_continuous_signals(self, key):
+        """Mở lại luồng heartbeat ContinuousPLCSignalsWorker sau khi camera hoàn tất pha post."""
+        if not hasattr(self, '_continuous_signals_lock') or not hasattr(self, '_capturing_cameras'):
+            return
+        cam_norm = self._normalize_cam_key(key)
+        with self._continuous_signals_lock:
+            self._capturing_cameras.discard(cam_norm)
+
+    def is_camera_capturing(self, key) -> bool:
+        if not hasattr(self, '_capturing_cameras'):
+            return False
+        cam_norm = self._normalize_cam_key(key)
+        with getattr(self, '_continuous_signals_lock', threading.RLock()):
+            return cam_norm in self._capturing_cameras
+
+    def _write_camera_signals_now(self, plc_signals, status: bool, continuous_only: bool = False, cam_key=None):
         try:
             plc = getattr(self.connect_plc, 'driver_loader', None)
             if not plc or not plc_signals:
@@ -4454,6 +4671,14 @@ class CameraTabManager:
                 if not sig_info.get('enabled', True):
                     continue
                 if continuous_only and not sig_info.get('continuous', True):
+                    continue
+                if (
+                    continuous_only
+                    and cam_key is not None
+                    and str(sig_name).strip().lower() in ('gate', 'busy', 'ready')
+                    and self.is_camera_capturing(cam_key)
+                ):
+                    # Tuyệt đối không ghi đè gate/busy/ready trong lúc camera đang thực thi pre -> grab -> post
                     continue
                 
                 reg = sig_info.get('reg')
@@ -4494,12 +4719,14 @@ class CameraTabManager:
                 plc = getattr(self.connect_plc, 'driver_loader', None)
                 if plc:
                     with getattr(self, '_continuous_signals_lock', threading.RLock()):
-                        snapshot = list(getattr(self, '_continuous_signals_dict', {}).values())
+                        snapshot = list(getattr(self, '_continuous_signals_dict', {}).items())
 
-                    for cam_cfg in snapshot:
+                    for cam_name, cam_cfg in snapshot:
                         plc_signals = cam_cfg.get('signals', {})
                         status = cam_cfg.get('status', False)
-                        self._write_camera_signals_now(plc_signals, status, continuous_only=True)
+                        self._write_camera_signals_now(
+                            plc_signals, status, continuous_only=True, cam_key=cam_name
+                        )
             except Exception:
                 _log.exception("[ContinuousPLCSignalsWorker] Lỗi trong vòng lặp gửi tín hiệu PLC liên tục")
 

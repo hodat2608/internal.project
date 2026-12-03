@@ -29,6 +29,54 @@ def _to_ascii_hud(text: Any) -> str:
     return normalized.encode('ascii', 'ignore').decode('ascii').strip()
 
 
+def _is_bbox_matching_zone(
+    bx1: float,
+    by1: float,
+    bx2: float,
+    by2: float,
+    rx1: float,
+    ry1: float,
+    rx2: float,
+    ry2: float,
+    position_mode: str = 'CENTER'
+) -> bool:
+    """
+    Kiểm tra bounding box chuẩn hóa [bx1, by1, bx2, by2] có nằm trong vùng ROI [rx1, ry1, rx2, ry2]
+    theo kiểu vị trí được cấu hình hay không:
+    - 'CENTER': Tâm (Center X, Center Y) của nhãn nằm trong vùng ROI (mặc định).
+    - 'EDGE': Bất kỳ cạnh nào trong 4 cạnh (Trái / Phải / Trên / Dưới) của nhãn nằm trong vùng ROI.
+    - 'EDGE_LEFT': Cạnh trái (X_MIN) nằm trong vùng ROI.
+    - 'EDGE_RIGHT': Cạnh phải (X_MAX) nằm trong vùng ROI.
+    - 'EDGE_TOP': Cạnh trên (Y_MIN) nằm trong vùng ROI.
+    - 'EDGE_BOTTOM': Cạnh dưới (Y_MAX) nằm trong vùng ROI.
+    """
+    bx1, bx2 = min(bx1, bx2), max(bx1, bx2)
+    by1, by2 = min(by1, by2), max(by1, by2)
+    rx1, rx2 = min(rx1, rx2), max(rx1, rx2)
+    ry1, ry2 = min(ry1, ry2), max(ry1, ry2)
+
+    mode = str(position_mode or 'CENTER').strip().upper()
+    if mode == 'EDGE_LEFT':
+        return (rx1 <= bx1 <= rx2) and (by1 <= ry2 and by2 >= ry1)
+    if mode == 'EDGE_RIGHT':
+        return (rx1 <= bx2 <= rx2) and (by1 <= ry2 and by2 >= ry1)
+    if mode == 'EDGE_TOP':
+        return (ry1 <= by1 <= ry2) and (bx1 <= rx2 and bx2 >= rx1)
+    if mode == 'EDGE_BOTTOM':
+        return (ry1 <= by2 <= ry2) and (bx1 <= rx2 and bx2 >= rx1)
+    if mode == 'EDGE':
+        return (
+            ((rx1 <= bx1 <= rx2) and (by1 <= ry2 and by2 >= ry1)) or
+            ((rx1 <= bx2 <= rx2) and (by1 <= ry2 and by2 >= ry1)) or
+            ((ry1 <= by1 <= ry2) and (bx1 <= rx2 and bx2 >= rx1)) or
+            ((ry1 <= by2 <= ry2) and (bx1 <= rx2 and bx2 >= rx1))
+        )
+
+    cx = (bx1 + bx2) / 2.0
+    cy = (by1 + by2) / 2.0
+    return (rx1 <= cx <= rx2) and (ry1 <= cy <= ry2)
+
+
 def resolve_dynamic_zones(
     zones: List[Dict[str, Any]],
     detections: List[Dict[str, Any]],
@@ -182,8 +230,12 @@ def apply_roi_spatial_filter(
         label_name = str(d.get('label') or '').strip()
         label_lower = label_name.lower()
 
-        cx = ((x1 + x2) / 2.0) / max_w
-        cy = ((y1 + y2) / 2.0) / max_h
+        bx1 = min(x1, x2) / max_w
+        by1 = min(y1, y2) / max_h
+        bx2 = max(x1, x2) / max_w
+        by2 = max(y1, y2) / max_h
+        cx = (bx1 + bx2) / 2.0
+        cy = (by1 + by2) / 2.0
 
         # Bước 1: Kiểm tra xem có rơi vào vùng EXCLUSION (Vùng che / bỏ qua nhiễu) hay không
         is_excluded = False
@@ -214,7 +266,8 @@ def apply_roi_spatial_filter(
                 rect = iz.get('rect', [0, 0, 1, 1])
                 if len(rect) == 4:
                     rx1, ry1, rx2, ry2 = min(rect[0], rect[2]), min(rect[1], rect[3]), max(rect[0], rect[2]), max(rect[1], rect[3])
-                    if (rx1 <= cx <= rx2) and (ry1 <= cy <= ry2):
+                    pos_mode = str(iz.get('position_mode') or 'CENTER').strip().upper()
+                    if _is_bbox_matching_zone(bx1, by1, bx2, by2, rx1, ry1, rx2, ry2, pos_mode):
                         is_in_inspection = True
                         break
 
@@ -395,19 +448,27 @@ def evaluate_roi_zone_tasks(
         # Phân giải các vùng động bám theo nhãn (Follow Label)
         resolved_zones = resolve_dynamic_zones(zones, valid_detections, img_w, img_h)
 
-        # Bước 1: Tiền xử lý tọa độ tâm của từng detection (chuẩn hóa 0.0 - 1.0)
+        # Bước 1: Tiền xử lý tọa độ tâm & 4 cạnh của từng detection (chuẩn hóa 0.0 - 1.0)
         det_info_list = []
         for d in valid_detections:
-            xmin = float(d.get('xmin', 0))
-            ymin = float(d.get('ymin', 0))
-            xmax = float(d.get('xmax', 0))
-            ymax = float(d.get('ymax', 0))
+            xmin = float(d.get('xmin', d.get('x1', 0)))
+            ymin = float(d.get('ymin', d.get('y1', 0)))
+            xmax = float(d.get('xmax', d.get('x2', 0)))
+            ymax = float(d.get('ymax', d.get('y2', 0)))
             name = str(d.get('name') or d.get('label') or '').strip()
-            cx = ((xmin + xmax) / 2.0) / max(1.0, img_w)
-            cy = ((ymin + ymax) / 2.0) / max(1.0, img_h)
+            bx1 = min(xmin, xmax) / max(1.0, img_w)
+            by1 = min(ymin, ymax) / max(1.0, img_h)
+            bx2 = max(xmin, xmax) / max(1.0, img_w)
+            by2 = max(ymin, ymax) / max(1.0, img_h)
+            cx = (bx1 + bx2) / 2.0
+            cy = (by1 + by2) / 2.0
             det_info_list.append({
                 'raw': d,
                 'name': name,
+                'bx1': bx1,
+                'by1': by1,
+                'bx2': bx2,
+                'by2': by2,
                 'cx': cx,
                 'cy': cy,
                 'is_excluded': False
@@ -477,25 +538,31 @@ def evaluate_roi_zone_tasks(
             min_count = int(z.get('min_count', 1 if z_type == 'PRESENCE' else 0))
 
             # Tìm các detection nằm trong vùng này mà chưa bị loại bởi EXCLUSION
+            pos_mode = str(z.get('position_mode') or 'CENTER').strip().upper() if z_type == 'INSPECTION' else 'CENTER'
             inside_dets = []
             rx1, ry1, rx2, ry2 = min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
             for dinfo in det_info_list:
                 if dinfo['is_excluded'] and z_type != 'EXCLUSION':
                     continue
-                if (rx1 <= dinfo['cx'] <= rx2) and (ry1 <= dinfo['cy'] <= ry2):
+                if _is_bbox_matching_zone(
+                    dinfo['bx1'], dinfo['by1'], dinfo['bx2'], dinfo['by2'],
+                    rx1, ry1, rx2, ry2,
+                    pos_mode
+                ):
                     if target_lbl in ('all', '', 'tất cả') or dinfo['name'].lower() == target_lbl:
                         inside_dets.append(dinfo)
 
             is_zone_violated = False
             violation_msg = ""
             follow_desc = f" (Follow:{anchor_lbl_hud})" if is_follow and anchor_lbl_hud else ""
+            pos_desc = f" [{pos_mode}]" if (z_type == 'INSPECTION' and pos_mode != 'CENTER') else ""
 
             if z_type == 'INSPECTION':
                 # Vùng bắt lỗi: Nếu có phế phẩm trong vùng này -> Vi phạm
                 if len(inside_dets) > 0:
                     is_zone_violated = True
                     det_names = ", ".join(sorted({_to_ascii_hud(d['name']) for d in inside_dets}))
-                    violation_msg = f"{z_name}{follow_desc}: Detected {len(inside_dets)} defect(s) [{det_names}]"
+                    violation_msg = f"{z_name}{pos_desc}{follow_desc}: Detected {len(inside_dets)} defect(s) [{det_names}]"
                     # Đánh dấu vi phạm vào detection gốc
                     for dinfo in inside_dets:
                         dinfo['raw']['is_roi_violation'] = True
@@ -514,6 +581,7 @@ def evaluate_roi_zone_tasks(
             zone_statuses.append({
                 'zone_name': z_name,
                 'zone_type': z_type,
+                'position_mode': pos_mode,
                 'rect': rect,
                 'target_label': target_lbl,
                 'detected_count': len(inside_dets),
@@ -537,7 +605,8 @@ def evaluate_roi_zone_tasks(
                     tag_str = f"[PRESENCE{follow_tag}] {z_name} ({len(inside_dets)}/{min_count})"
                 else:
                     color = (255, 0, 0) if is_zone_violated else (0, 200, 0)  # Đỏ nếu có lỗi / Xanh lá nếu sạch (RGB)
-                    tag_str = f"[INSPECT{follow_tag}] {z_name} ({len(inside_dets)})"
+                    pos_tag = f"|{pos_mode}" if pos_mode != 'CENTER' else ""
+                    tag_str = f"[INSPECT{pos_tag}{follow_tag}] {z_name} ({len(inside_dets)})"
 
                 tag_str = _to_ascii_hud(tag_str)
 

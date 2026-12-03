@@ -24,8 +24,10 @@ _ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if _ROOT_DIR not in sys.path:
     sys.path.insert(0, _ROOT_DIR)
     
-from module_1.root_path import _setup_external_code_override
-_setup_external_code_override()
+# Bảo mật đóng gói: Tắt nạp đè file .py rời từ _internal/ để tránh che package trong .exe
+# và ngăn chặn chèn mã .py giả mạo vào thư mục cài đặt.
+# from module_1.root_path import _setup_external_code_override
+# _setup_external_code_override()
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 from PyQt5.QtWidgets import QApplication, QMainWindow, QMessageBox, QShortcut
@@ -35,7 +37,7 @@ from module_2.main_core import core
 from module_2.main_thread import main_thread
 from module_2.single_instance import SingleInstanceManager
 from module_2.startup_splash import StartupSplashWindow
-from Administrator.hardware_key import open_hardware_key
+from Administrator.hardware_key import open_hardware_key, EmergencyHashLicenseDialog
 from app_logger.app_logger import get_logger as _get_logger, open_log_window
 
 _log = _get_logger('module_2.run')
@@ -301,37 +303,66 @@ class VisionMainWindow(QMainWindow):
         )
 
 
-def check_license(main_core_instance) -> bool:
+def check_license(main_core_instance, splash=None) -> bool:
     """
     Kiểm tra bản quyền khóa cứng USB (Hardware Key).
-    Nếu không tìm thấy khóa, hỏi người dùng có muốn mở License Manager hay không.
+    Nếu không tìm thấy khóa, tạm ẩn thanh tiến trình khởi động (AppProgressBar) để
+    hộp thoại cảnh báo & giao diện chọn USB Hardware Key hiển thị rõ ràng lên trên cùng.
     Trả về True nếu giấy phép hợp lệ để tiếp tục; False nếu người dùng từ chối hoặc không hợp lệ.
     """
+    from app_utils.progress_bar import AppProgressBar
+
     write_crash_log("STEP 4: Querying hardware key")
-    enable_open_app = main_core_instance.query_hardware_key()
+    # Kiểm tra nhanh không hiện dialog trước để tránh nhấp nháy splash khi USB Key đã hợp lệ
+    enable_open_app = main_core_instance.query_hardware_key(show_dialog=False)
     write_crash_log(f"STEP 4: query_hardware_key returned: {enable_open_app}")
 
     if not enable_open_app:
-        write_crash_log("STEP 4b: Hardware key DENIED - prompting for registration")
-        reply = QMessageBox.question(
-            None,
-            "Yêu cầu Giấy phép (License Required)",
-            "Không tìm thấy USB Khóa cứng (Hardware Key) hợp lệ!\n\n"
-            "Bạn có muốn mở Trình quản lý bản quyền (License Manager) để đăng ký khóa mới?",
-            QMessageBox.Yes | QMessageBox.No
-        )
-        if reply == QMessageBox.Yes:
-            if main_core_instance.connection and main_core_instance.connection.is_connected():
-                try:
-                    cursor = main_core_instance.connection.cursor()
-                    open_hardware_key(cursor, main_core_instance.connection, main_core_instance.connection)
-                    write_crash_log("STEP 4c: Re-checking hardware key after registration")
-                    enable_open_app = main_core_instance.query_hardware_key()
-                except Exception as e:
-                    _log.error("Error opening hardware key manager: %s", e)
-                    QMessageBox.warning(None, "Lỗi", f"Không thể mở Hardware Key Manager:\n{e}")
-            else:
-                QMessageBox.warning(None, "Lỗi CSDL", "Không có kết nối MySQL để quản lý bản quyền.")
+        write_crash_log("STEP 4b: Hardware key DENIED - suspending splash and prompting for registration")
+        with AppProgressBar.suspend_active():
+            # Hiển thị thông báo không tìm thấy License (đã tạm ẩn progress bar nên không bị che)
+            main_core_instance.query_hardware_key(show_dialog=True)
+
+            qbox = QMessageBox(
+                QMessageBox.Question,
+                "Yêu cầu Giấy phép (License Required)",
+                "Không tìm thấy USB Khóa cứng (Hardware Key) hợp lệ!\n\n"
+                "Bạn có muốn mở Trình quản lý bản quyền (License Manager) để đăng ký khóa mới?",
+                QMessageBox.Yes | QMessageBox.No
+            )
+            btn_no_usb = qbox.addButton("Không có USB License Key?", QMessageBox.ActionRole)
+            qbox.setWindowFlags(qbox.windowFlags() | QtCore.Qt.WindowStaysOnTopHint)
+            qbox.exec_()
+            clicked_btn = qbox.clickedButton()
+
+            if clicked_btn == btn_no_usb:
+                write_crash_log("STEP 4b2: User selected 'Không có USB License Key?' - opening hash auth dialog")
+                hash_dlg = EmergencyHashLicenseDialog()
+                hash_dlg.raise_()
+                hash_dlg.activateWindow()
+                if hash_dlg.exec_() == QtWidgets.QDialog.Accepted and hash_dlg.authenticated:
+                    # Chỉ mở khóa cho phiên chạy hiện tại trên RAM (lần mở app sau bắt buộc nhập lại)
+                    main_core_instance._session_hash_license_unlocked = True
+                    enable_open_app = True
+                    write_crash_log("STEP 4c: Emergency hash license accepted for current session only")
+                    _log.info("[License] Người dùng đã mở khóa phiên làm việc hiện tại bằng mã Hash từ Administrator.")
+            elif qbox.standardButton(clicked_btn) == QMessageBox.Yes:
+                if main_core_instance.connection and main_core_instance.connection.is_connected():
+                    try:
+                        cursor = main_core_instance.connection.cursor()
+                        open_hardware_key(cursor, main_core_instance.connection, main_core_instance.connection)
+                        write_crash_log("STEP 4c: Re-checking hardware key after registration")
+                        enable_open_app = main_core_instance.query_hardware_key(show_dialog=True)
+                    except Exception as e:
+                        _log.error("Error opening hardware key manager: %s", e)
+                        QMessageBox.warning(None, "Lỗi", f"Không thể mở Hardware Key Manager:\n{e}")
+                else:
+                    QMessageBox.warning(None, "Lỗi CSDL", "Không có kết nối MySQL để quản lý bản quyền.")
+
+            # Nếu vẫn chưa hợp lệ (user từ chối hoặc đóng UI), đóng luôn splash trước khi thoát suspend
+            # để tránh splash nháy hiện lại rồi mới tắt.
+            if not enable_open_app and splash is not None:
+                splash.close()
 
     return bool(enable_open_app)
 
@@ -421,7 +452,7 @@ def run_application():
     try:
         if splash:
             splash.update_status("Đang xác thực bản quyền phần mềm...", "Kiểm tra USB Hardware Key...", 72)
-        license_ok = check_license(main_core)
+        license_ok = check_license(main_core, splash=splash)
         if not license_ok:
             write_crash_log("STEP 4d: License verification denied or cancelled - exiting cleanly")
             if splash:

@@ -13,6 +13,7 @@ Mục đích: Engine tính toán và phán định các Task quan hệ tọa đ�
 5. Xuất danh sách thanh ghi PLC cần kích hoạt khi có Task vi phạm NG.
 """
 
+import unicodedata
 import cv2
 import numpy as np
 import pandas as pd
@@ -20,6 +21,108 @@ from typing import List, Dict, Any, Tuple, Optional
 from app_logger.app_logger import get_logger
 
 _log = get_logger('module_3.task_calculator_engine')
+
+
+def _to_ascii_hud(text: Any) -> str:
+    """Chuẩn hóa chuỗi sang ASCII an toàn cho OpenCV cv2.putText (tránh lỗi font ???)."""
+    s = str(text or '')
+    s = s.replace('đ', 'd').replace('Đ', 'D')
+    return unicodedata.normalize('NFKD', s).encode('ascii', 'ignore').decode('ascii').strip()
+
+
+def format_rule_hud_desc(r: Dict[str, Any]) -> str:
+    """
+    Định dạng chuỗi mô tả kết quả đo chi tiết cho 1 rule trong Task Rule Calculator
+    để hiển thị lên INSPECTION HUD (dùng chung cho cả trạng thái OK lẫn NG, cho mọi toán tử).
+    """
+    reason = r.get('reason')
+    if reason:
+        return _to_ascii_hud(reason)
+
+    lbl1 = _to_ascii_hud(r.get('label_1', ''))
+    lbl2 = _to_ascii_hud(r.get('label_2', ''))
+    op = str(r.get('operator') or '').upper().strip()
+    p1 = _to_ascii_hud(r.get('param_1', ''))
+    p2 = _to_ascii_hud(r.get('param_2', ''))
+    scope = str(r.get('scope') or '1_VS_1').upper().strip()
+    target_type = str(r.get('target_type') or 'LABEL').upper().strip()
+    rule_pass = bool(r.get('pass', False))
+    cond_matched = r.get('cond_matched')
+
+    # 1. Các phạm vi đa đối tượng (N vs 1, 1 vs N, N vs N)
+    if scope == 'ALL_A_IN_ONE_B':
+        total = int(r.get('total_count', 0) or 0)
+        viol = int(r.get('violating_count', 0) or 0)
+        ok_cnt = max(0, total - viol)
+        meas_vals = r.get('measured_vals') or []
+        val_part = ""
+        if meas_vals:
+            val_part = f", val={min(meas_vals):.1f}..{max(meas_vals):.1f}px" if len(meas_vals) > 1 else f", val={meas_vals[0]:.1f}px"
+        status_part = f"{ok_cnt}/{total} OK" if rule_pass else f"{viol}/{total} NG"
+        return f"{lbl1} {op} {lbl2} ({status_part}{val_part})"
+
+    if scope == 'ONE_A_IN_ANY_B':
+        total = int(r.get('total_zones', 0) or 0)
+        viol = len(r.get('violating_zones') or [])
+        ok_cnt = max(0, total - viol)
+        meas_vals = r.get('measured_vals') or []
+        val_part = ""
+        if meas_vals:
+            val_part = f", val={min(meas_vals):.1f}..{max(meas_vals):.1f}px" if len(meas_vals) > 1 else f", val={meas_vals[0]:.1f}px"
+        status_part = f"{ok_cnt}/{total} zones OK" if rule_pass else f"{viol}/{total} zones NG"
+        return f"{lbl1} {op} {lbl2} ({status_part}{val_part})"
+
+    if scope == 'ALL_A_VS_ALL_B':
+        total = int(r.get('total_pairs', 0) or 0)
+        viol = len(r.get('all_violating') or [])
+        ok_cnt = max(0, total - viol)
+        meas_vals = r.get('measured_vals') or []
+        val_part = ""
+        if meas_vals:
+            val_part = f", val={min(meas_vals):.1f}..{max(meas_vals):.1f}px" if len(meas_vals) > 1 else f", val={meas_vals[0]:.1f}px"
+        status_part = f"{ok_cnt}/{total} pairs OK" if rule_pass else f"{viol}/{total} pairs NG"
+        return f"{lbl1} {op} {lbl2} ({status_part}{val_part})"
+
+    # 2. Toán tử đo khoảng cách (DIST_, DIST_X_, DIST_Y_)
+    if op.startswith('DIST_') or r.get('is_distance'):
+        comp_op = op.replace('DIST_X_', '').replace('DIST_Y_', '').replace('DIST_', '')
+        d_val = float(r.get('lhs_val', 0.0) or 0.0)
+        thresh = float(r.get('rhs_val', 0.0) or 0.0)
+        pfx = "DistX" if op.startswith('DIST_X_') else ("DistY" if op.startswith('DIST_Y_') else "Dist")
+        pair_tag = f"{pfx}[{lbl1}.{p1}-{lbl2}.{p2}]" if lbl2 else f"{pfx}[{lbl1}.{p1}]"
+        if comp_op.upper() == 'BETWEEN':
+            min_v = float(r.get('min_value', 0.0) or 0.0)
+            max_v = float(r.get('max_value', 0.0) or 0.0)
+            return f"{pair_tag}: {d_val:.1f}px (Range {min_v:.1f}..{max_v:.1f}px)"
+        if cond_matched is False:
+            return f"{pair_tag}: {d_val:.1f}px (limit {comp_op} {thresh:.1f}px)"
+        return f"{pair_tag}: {d_val:.1f}px {comp_op} {thresh:.1f}px"
+
+    # 3. Toán tử không gian (INSIDE / OUTSIDE / OVERLAP)
+    if op in ('INSIDE', 'OUTSIDE', 'OVERLAP') or r.get('is_spatial'):
+        state_str = "Matched" if cond_matched else "NotMatched"
+        return f"{lbl1} {op} {lbl2} ({state_str})"
+
+    # 4. Các toán tử số học tọa độ / kích thước (<, <=, >, >=, ==, !=, BETWEEN)
+    v1 = r.get('lhs_val')
+    v2 = r.get('rhs_val')
+    if op == 'BETWEEN':
+        min_v = float(r.get('min_value', 0.0) or 0.0)
+        max_v = float(r.get('max_value', 0.0) or 0.0)
+        if v1 is not None:
+            return f"{lbl1}.{p1}: {float(v1):.1f}px (Range {min_v:.1f}..{max_v:.1f}px)"
+        return f"{lbl1}.{p1} BETWEEN {min_v:.1f}..{max_v:.1f}px"
+
+    if target_type == 'CONSTANT' or not lbl2:
+        if v1 is not None and v2 is not None:
+            if cond_matched is False:
+                return f"{lbl1}.{p1}: {float(v1):.1f}px (limit {op} {float(v2):.1f}px)"
+            return f"{lbl1}.{p1}: {float(v1):.1f}px {op} {float(v2):.1f}px"
+        return f"{lbl1}.{p1} {op}"
+
+    if v1 is not None and v2 is not None:
+        return f"{lbl1}.{p1} {op} {lbl2}.{p2} ({float(v1):.1f}px vs {float(v2):.1f}px)"
+    return f"{lbl1}.{p1} {op} {lbl2}.{p2}"
 
 
 def get_box_param(box: Dict[str, Any], param_name: str) -> float:
@@ -452,8 +555,11 @@ def evaluate_task_calculator(
 
                 violating_boxes = []
                 passing_boxes = []
+                measured_vals = []
                 for b1 in cand_1:
                     res = evaluate_single_pair(b1, box_2, rule)
+                    if not res.get('is_spatial') and res.get('lhs_val') is not None:
+                        measured_vals.append(float(res['lhs_val']))
                     if not res['pass']:
                         violating_boxes.append((b1, res))
                     else:
@@ -467,9 +573,12 @@ def evaluate_task_calculator(
                     'total_count': len(cand_1),
                     'violating_count': len(violating_boxes),
                     'violating_boxes': violating_boxes,
+                    'measured_vals': measured_vals,
                     'container_box': box_2,
                     'label_1': lbl_1,
                     'label_2': lbl_2,
+                    'param_1': param_1,
+                    'param_2': param_2,
                     'operator': operator
                 })
 
@@ -529,8 +638,11 @@ def evaluate_task_calculator(
                     continue
 
                 violating_zones = []
+                measured_vals = []
                 for b2 in cand_2:
                     res = evaluate_single_pair(box_1, b2, rule)
+                    if not res.get('is_spatial') and res.get('lhs_val') is not None:
+                        measured_vals.append(float(res['lhs_val']))
                     if not res['pass']:
                         violating_zones.append((b2, res))
 
@@ -541,9 +653,12 @@ def evaluate_task_calculator(
                     'scope': inst_scope,
                     'item_box': box_1,
                     'violating_zones': violating_zones,
+                    'measured_vals': measured_vals,
                     'total_zones': len(cand_2),
                     'label_1': lbl_1,
                     'label_2': lbl_2,
+                    'param_1': param_1,
+                    'param_2': param_2,
                     'operator': operator
                 })
 
@@ -576,9 +691,12 @@ def evaluate_task_calculator(
                     continue
 
                 all_violating = []
+                measured_vals = []
                 for b1 in cand_1:
                     for b2 in cand_2:
                         res = evaluate_single_pair(b1, b2, rule)
+                        if not res.get('is_spatial') and res.get('lhs_val') is not None:
+                            measured_vals.append(float(res['lhs_val']))
                         if not res['pass']:
                             all_violating.append((b1, b2, res))
 
@@ -587,9 +705,13 @@ def evaluate_task_calculator(
                     'rule_id': rule.get('id'),
                     'pass': rule_pass,
                     'scope': inst_scope,
+                    'total_pairs': len(cand_1) * len(cand_2),
                     'all_violating': all_violating,
+                    'measured_vals': measured_vals,
                     'label_1': lbl_1,
                     'label_2': lbl_2,
+                    'param_1': param_1,
+                    'param_2': param_2,
                     'operator': operator
                 })
                 continue
@@ -625,6 +747,9 @@ def evaluate_task_calculator(
                 'rhs_val': res.get('rhs_val'),
                 'delta': delta,
                 'cond_matched': res.get('cond_matched'),
+                'target_type': target_type,
+                'min_value': rule.get('min_value', 0.0),
+                'max_value': rule.get('max_value', 0.0),
                 'box_1': box_1,
                 'box_2': box_2,
                 'param_1': param_1,
@@ -694,9 +819,13 @@ def evaluate_task_calculator(
                         mid_x = (pt1[0] + pt2[0]) // 2
                         mid_y = (pt1[1] + pt2[1]) // 2
                         delta_str = f"Task[{task_name}] {delta:+.1f}px ({'OK' if rule_pass else 'NG'})"
+                    delta_str = _to_ascii_hud(delta_str)
+                    img_h_ov, img_w_ov = result_img.shape[:2]
                     (tw, th), _ = cv2.getTextSize(delta_str, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
-                    cv2.rectangle(result_img, (mid_x - 2, mid_y - th - 4), (mid_x + tw + 2, mid_y + 2), (20, 20, 30), -1)
-                    cv2.putText(result_img, delta_str, (mid_x, mid_y - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.45, draw_color, 1, cv2.LINE_AA)
+                    tx = max(4, min(mid_x, img_w_ov - tw - 6))
+                    ty = max(th + 6, min(mid_y, img_h_ov - 4))
+                    cv2.rectangle(result_img, (tx - 2, ty - th - 4), (tx + tw + 2, ty + 2), (20, 20, 30), -1)
+                    cv2.putText(result_img, delta_str, (tx, ty - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.45, draw_color, 1, cv2.LINE_AA)
 
         # Đánh giá tổng kết quả của Task
         if not evaluated_rules:

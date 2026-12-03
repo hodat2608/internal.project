@@ -6,6 +6,7 @@ tone màu sáng dịu nhẹ (Soft Slate / Ice Blue) dùng chung cho cả khởi 
 lẫn các tác vụ nạp cấu hình / chuyển mã hàng — đảm bảo luôn chỉ hiển thị DUY NHẤT 1 thanh tiến trình.
 """
 
+from contextlib import contextmanager
 from PyQt5 import QtCore, QtGui, QtWidgets
 from PyQt5.QtCore import Qt, QTimer, QRectF
 from PyQt5.QtWidgets import (
@@ -381,6 +382,37 @@ class AppProgressBar:
     """
 
     _active_instance = None
+    _suspend_depth = 0
+    _suspended_instance = None
+
+    @classmethod
+    @contextmanager
+    def suspend_active(cls):
+        """
+        Tạm ẩn thanh tiến trình đang mở (WindowStaysOnTopHint) để các hộp thoại tương tác
+        như cảnh báo bản quyền, chọn USB Hardware Key, đăng nhập Admin... hiển thị rõ ràng
+        lên trên cùng và không bị đè. Hỗ trợ lồng nhau (re-entrant).
+        """
+        cls._suspend_depth += 1
+        if cls._suspend_depth == 1:
+            inst = cls._active_instance
+            if inst is not None and inst._is_alive():
+                cls._suspended_instance = inst
+                inst.hide()
+            else:
+                cls._suspended_instance = None
+        try:
+            yield
+        finally:
+            cls._suspend_depth = max(0, cls._suspend_depth - 1)
+            if cls._suspend_depth == 0:
+                inst = cls._suspended_instance
+                cls._suspended_instance = None
+                if inst is not None and inst.progress is not None and cls._active_instance is inst:
+                    try:
+                        inst.show()
+                    except RuntimeError:
+                        pass
 
     def __init__(
         self,
@@ -449,6 +481,16 @@ class AppProgressBar:
             self.progress.raise_()
             self.progress.activateWindow()
             QApplication.processEvents(QtCore.QEventLoop.AllEvents, 30)
+
+    def hide(self):
+        """Tạm ẩn cửa sổ tiến trình mà không hủy instance (dùng khi cần hiện hộp thoại khác)."""
+        target = self._delegate if (self._borrowed and self._delegate is not None) else self
+        if target.progress:
+            try:
+                target.progress.hide()
+                QApplication.processEvents(QtCore.QEventLoop.AllEvents, 30)
+            except RuntimeError:
+                pass
 
     def update_progress(self, val=None, text=None):
         if self._borrowed and self._delegate is not None:
@@ -530,6 +572,8 @@ class AppProgressBar:
             return
         if AppProgressBar._active_instance is self:
             AppProgressBar._active_instance = None
+        if AppProgressBar._suspended_instance is self:
+            AppProgressBar._suspended_instance = None
         if hasattr(self, 'progress') and self.progress:
             try:
                 if hasattr(self.progress, 'spinner') and self.progress.spinner:

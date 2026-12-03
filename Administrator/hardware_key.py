@@ -2,6 +2,7 @@
 # Giao diện quản lý Hardware Key USB
 # Quét serial USB đang cắm, đăng ký serial hợp lệ, và kiểm tra khi app khởi động
 
+import hmac
 import subprocess
 import re
 from PyQt5.QtWidgets import (
@@ -11,11 +12,13 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont, QColor
-from Administrator.admin_config import AdminPasswordDialog
+from Administrator.scripts_editor import DeveloperAuthDialog
 from Administrator.user_db import (
     add_hardware_key, remove_hardware_key, get_all_hardware_keys,
     toggle_hardware_key, is_usb_serial_authorized
 )
+
+EXPECTED_DEVELOPER_HASH = "6c020b07f11d7ca75f0074ff7378db0ae2de5d751536c810ed89c5e8268b8821"
 
 """
 Kết hợp đa lớp định danh (Hardware ID - HWID): Thay vì chỉ lấy SerialNumber đơn thuần, thuật toán mới lấy cả PNPDeviceID (chứa mã Vendor ID và Product ID của USB từ nhà sản xuất). Chuỗi nhận diện giờ đây sẽ là SerialNumber + PNPDeviceID.
@@ -346,12 +349,97 @@ def check_usb_authorization(cursor) -> bool:
         return True  # Nếu lỗi, cho chạy để tránh lock cứng app
 
 
+class EmergencyHashLicenseDialog(QDialog):
+    """
+    Hộp thoại nhập mã xác thực (Hash Code) do Administrator cung cấp khi người dùng
+    không có USB License Key và không có quyền vào trình quản lý Hardware Key.
+    Mã chỉ mở khóa cho phiên làm việc hiện tại (RAM) — mỗi lần mở phần mềm phải nhập lại.
+    """
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Xác thực Mã Cấp Quyền (Không có USB License Key)")
+        self.setFixedSize(480, 210)
+        self.setWindowFlags((self.windowFlags() & ~Qt.WindowContextHelpButtonHint) | Qt.WindowStaysOnTopHint)
+        self.authenticated = False
+        self._build_ui()
+
+    def _build_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+
+        lbl_title = QLabel("🔑 MỞ KHÓA PHIÊN LÀM VIỆC BẰNG MÃ XÁC THỰC")
+        lbl_title.setStyleSheet("font-size: 13px; font-weight: bold; color: #0369a1;")
+        lbl_title.setAlignment(Qt.AlignCenter)
+        layout.addWidget(lbl_title)
+
+        lbl_desc = QLabel(
+            "Vui lòng nhập mã xác thực do Administrator cung cấp để sử dụng phần mềm.\n"
+            "Lưu ý: Mã chỉ có hiệu lực cho phiên mở phần mềm này (lần mở sau cần nhập lại)."
+        )
+        lbl_desc.setWordWrap(True)
+        lbl_desc.setStyleSheet("color: #475569; font-size: 11px;")
+        lbl_desc.setAlignment(Qt.AlignCenter)
+        layout.addWidget(lbl_desc)
+
+        self.hash_input = QLineEdit()
+        self.hash_input.setPlaceholderText("Nhập hoặc dán mã xác thực từ Administrator...")
+        self.hash_input.setStyleSheet(
+            "padding: 7px 9px; font-size: 11.5px; font-family: Consolas, monospace; "
+            "border: 1px solid #cbd5e1; border-radius: 4px;"
+        )
+        layout.addWidget(self.hash_input)
+
+        btn_layout = QHBoxLayout()
+        btn_cancel = QPushButton("Hủy bỏ")
+        btn_cancel.setStyleSheet("padding: 6px 14px;")
+        self.btn_confirm = QPushButton("Xác nhận")
+        self.btn_confirm.setStyleSheet(
+            "background-color: #0284c7; color: white; font-weight: bold; "
+            "padding: 6px 16px; border-radius: 4px;"
+        )
+
+        btn_cancel.clicked.connect(self.reject)
+        self.btn_confirm.clicked.connect(self._verify)
+        self.hash_input.returnPressed.connect(self._verify)
+
+        btn_layout.addStretch()
+        btn_layout.addWidget(btn_cancel)
+        btn_layout.addWidget(self.btn_confirm)
+        layout.addLayout(btn_layout)
+
+    def _verify(self):
+        entered = self.hash_input.text().strip().lower()
+        if entered and hmac.compare_digest(entered, EXPECTED_DEVELOPER_HASH.lower()):
+            self.authenticated = True
+            self.accept()
+        else:
+            msg = QMessageBox(
+                QMessageBox.Critical,
+                "Lỗi xác thực",
+                "Mã xác thực không chính xác! Vui lòng kiểm tra lại hoặc liên hệ Administrator.",
+                QMessageBox.Ok,
+                self
+            )
+            msg.setWindowFlags(msg.windowFlags() | Qt.WindowStaysOnTopHint)
+            msg.exec_()
+            self.hash_input.selectAll()
+            self.hash_input.setFocus()
+
+
 def open_hardware_key(cursor, connect_db, connection, parent=None):
-    """Entry point: Tạo bảng nếu chưa có → Kiểm tra admin password → Mở Hardware Key settings"""
+    """Entry point: Tạo bảng nếu chưa có → Xác thực Developer SHA-256 → Mở Hardware Key settings"""
     from Administrator.user_db import ensure_admin_tables
+    from app_utils.progress_bar import AppProgressBar
     ensure_admin_tables(connection)
-    auth = AdminPasswordDialog(parent)
-    if auth.exec_() == QDialog.Accepted and auth.authenticated:
-        dialog = HardwareKeyWindow(cursor, connect_db, parent)
-        dialog.exec_()
+    with AppProgressBar.suspend_active():
+        auth = DeveloperAuthDialog(parent)
+        auth.setWindowFlags(auth.windowFlags() | Qt.WindowStaysOnTopHint)
+        auth.raise_()
+        auth.activateWindow()
+        if auth.exec_() == QDialog.Accepted and auth.authenticated:
+            dialog = HardwareKeyWindow(cursor, connect_db, parent)
+            dialog.raise_()
+            dialog.activateWindow()
+            dialog.exec_()
 

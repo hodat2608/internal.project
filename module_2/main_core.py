@@ -1223,17 +1223,26 @@ class core:
 
         
     def query_hardware_key(self, show_dialog=True):
+        # Cho phép duy trì phiên làm việc hiện tại nếu người dùng đã xác thực bằng mã Hash dự phòng lúc khởi động
+        # (chỉ lưu trên RAM của phiên hiện tại — đóng app mở lại bắt buộc nhập lại).
+        if getattr(self, '_session_hash_license_unlocked', False):
+            return True
         if not self.connection and not getattr(self, '_hardware_key_cache', None):
             _log.warning("No database connection. Bypassing hardware key check to allow GUI configuration.")
             return True
         serial_hardware_key = self.get_serial_hardware_key()
         if not serial_hardware_key:
             if show_dialog:
-                QMessageBox.warning(
-                    None,
-                    "No License found!",
-                    "No License found! \nPlease insert USB Hardware Key to continue!\n\n"
-                )
+                from app_utils.progress_bar import AppProgressBar
+                with AppProgressBar.suspend_active():
+                    msg = QMessageBox(
+                        QMessageBox.Warning,
+                        "No License found!",
+                        "No License found! \nPlease insert USB Hardware Key to continue!\n\n",
+                        QMessageBox.Ok
+                    )
+                    msg.setWindowFlags(msg.windowFlags() | Qt.WindowStaysOnTopHint)
+                    msg.exec_()
             return False
         else:
             usb_list = self.get_connected_usb_serials()
@@ -1250,11 +1259,16 @@ class core:
                     return True
 
             if show_dialog:
-                QMessageBox.warning(
-                    None,
-                    "No License found!",
-                    "No License found! \n Please insert USB Hardware Key to continue!\n\n"
-                )
+                from app_utils.progress_bar import AppProgressBar
+                with AppProgressBar.suspend_active():
+                    msg = QMessageBox(
+                        QMessageBox.Warning,
+                        "No License found!",
+                        "No License found! \n Please insert USB Hardware Key to continue!\n\n",
+                        QMessageBox.Ok
+                    )
+                    msg.setWindowFlags(msg.windowFlags() | Qt.WindowStaysOnTopHint)
+                    msg.exec_()
             return False
 
     def is_hardware_key_valid(self) -> bool:

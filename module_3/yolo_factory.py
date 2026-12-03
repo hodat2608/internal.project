@@ -145,9 +145,10 @@ class YoloFactory:
     """
     
     @staticmethod
-    def load_model(source: str, task: str, model_runtime: str, weight_path: str, device: str) -> dict:
+    def load_model(source: str, task: str, model_runtime: str, weight_path: str, device: str, imgsz: int = 640, conf: float = 0.25) -> dict:
         """
-        Load model dựa trên các tham số cấu hình.
+        Load model dựa trên các tham số cấu hình và tự động chạy detect ảnh đen (pre-detect warmup)
+        theo đúng imgsz & conf trước khi trả model ra cho các tác vụ khác.
         Returns: 
             dict chứa 'model_loader', 'result_model', 'path_object', và trạng thái 'success'.
         """
@@ -165,13 +166,16 @@ class YoloFactory:
             model_runtime = (model_runtime or '').strip()
             _alias = {'v5': 'Yolo V5', 'yolov5': 'Yolo V5', 'v8': 'Yolo V8', 'yolov8': 'Yolo V8'}
             source = _alias.get(source.lower(), source)
-            _log.info(f"YoloFactory.load_model source={source!r} task={task!r} runtime={model_runtime!r} weight={weight_path!r} device={device!r}")
+            _log.info(
+                f"YoloFactory.load_model source={source!r} task={task!r} runtime={model_runtime!r} "
+                f"weight={weight_path!r} device={device!r} imgsz={imgsz} conf={conf}"
+            )
 
             if source == 'Yolo V8':
-                YoloFactory._load_v8(task, model_runtime, weight_path, device, result)
+                YoloFactory._load_v8(task, model_runtime, weight_path, device, result, imgsz=imgsz, conf=conf)
                 
             elif source == 'Yolo V5':
-                YoloFactory._load_v5(task, model_runtime, weight_path, device, result)
+                YoloFactory._load_v5(task, model_runtime, weight_path, device, result, imgsz=imgsz, conf=conf)
                 
             elif source == 'Yolo V11':
                 # Sẽ add mã xử lý sau
@@ -195,13 +199,13 @@ class YoloFactory:
         return result
 
     @staticmethod
-    def _load_v8(task: str, model_runtime: str, weight_path: str, device: str, result: dict):
+    def _load_v8(task: str, model_runtime: str, weight_path: str, device: str, result: dict, imgsz: int = 640, conf: float = 0.25):
         from _source.v8.v8 import v8s
         if task == 'Normal Box':
             if model_runtime == 'PyTorch':
                 try:
                     result["path_object"] = Path(weight_path).parent
-                    result["result_model"] = v8s(weight_path, device)
+                    result["result_model"] = v8s(weight_path, device, imgsz=imgsz, conf=conf)
                     result["model_loader"] = result["result_model"].model
                     result["success"] = True
                     _log.info("Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path")
@@ -209,7 +213,7 @@ class YoloFactory:
                     _log.warning(f"Lỗi load V8 từ weight_path ({weight_path}), fallback về best.pt: {e}")
                     fallback_path = resource_path('module_3/best.pt')
                     result["path_object"] = Path(fallback_path).parent
-                    result["result_model"] = v8s(fallback_path, device)
+                    result["result_model"] = v8s(fallback_path, device, imgsz=imgsz, conf=conf)
                     result["model_loader"] = result["result_model"].model
                     result["success"] = True
                     _log.info("Load model Yolo V8 (Normal Box / PyTorch) successfully from best.pt")
@@ -231,13 +235,13 @@ class YoloFactory:
             pass
 
     @staticmethod
-    def _load_v5(task: str, model_runtime: str, weight_path: str, device: str, result: dict):
+    def _load_v5(task: str, model_runtime: str, weight_path: str, device: str, result: dict, imgsz: int = 640, conf: float = 0.25):
         from _source.v5.v5 import v5s
         if task == 'Normal Box':
             if model_runtime == 'PyTorch':
                 try:
                     result["path_object"] = Path(weight_path).parent
-                    result["result_model"] = v5s(weight_path, device)
+                    result["result_model"] = v5s(weight_path, device, imgsz=imgsz, conf=conf)
                     result["model_loader"] = result["result_model"].source_model
                     result["success"] = True
                     _log.info("Load model Yolo V5 (Normal Box / PyTorch) successfully from weight_path")
@@ -246,7 +250,7 @@ class YoloFactory:
                     # Fallback
                     fallback_path = resource_path('module_3/best.pt')
                     result["path_object"] = Path(fallback_path).parent
-                    result["result_model"] = v5s(fallback_path, device)
+                    result["result_model"] = v5s(fallback_path, device, imgsz=imgsz, conf=conf)
                     result["model_loader"] = result["result_model"].source_model
                     result["success"] = True
                     _log.info("Load model Yolo V5 (Normal Box / PyTorch) successfully from best.pt")

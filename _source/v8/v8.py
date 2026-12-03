@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 
 ultralytics_path = os.path.abspath(os.path.join(os.path.dirname(__file__), 'ultralytics'))
 if ultralytics_path not in sys.path:
@@ -8,7 +9,7 @@ if ultralytics_path not in sys.path:
 from ultralytics import YOLO
 import numpy as np
 import cv2
-from module_3.task_calculator_engine import evaluate_task_calculator as _eval_engine
+from module_3.task_calculator_engine import evaluate_task_calculator as _eval_engine, format_rule_hud_desc
 import torch
 from _source.v5.v5 import v5s, get_model_config, COLOR_OK, COLOR_NG, draw_detections, _normalize_key_model, InspectionItemList
 from module_3.handle_option_models import COLUMN_MAPPING
@@ -23,33 +24,61 @@ _log = _get_logger('source.v8')
 
 LOGO_WATERMARK = "Detected by YOLO V8 Architecture"
 class v8s(v5s):
-    def __init__(self, model_path, device):
-        self.device = device.split('-')[0]
+    def __init__(self, model_path, device, imgsz=640, conf=0.25):
+        self.device = device.split('-')[0].strip()
         self.model = YOLO(model_path, task='detect').to(device=self.device)
         self.keys_mapping = list(COLUMN_MAPPING.keys())
         self._warmed_sizes = set()
-        self.warmup(imgsz=640)
+        self.warmup(imgsz=imgsz, conf=conf)
 
-    def warmup(self, imgsz=640):
-        """Làm nóng (warmup) model trước ngay khi load để triệt tiêu độ trễ (cold-start) ở bức ảnh đầu tiên trên chuyền."""
+    def warmup(self, imgsz=640, conf=0.25):
         try:
             sz = int(imgsz)
+            conf_val = float(conf) if conf is not None else 0.25
             if hasattr(self, '_warmed_sizes') and sz in self._warmed_sizes:
                 return
-            if 'cuda' in str(self.device).lower() and torch.cuda.is_available():
-                torch.backends.cudnn.benchmark = True
 
-            dummy = np.zeros((sz, sz, 3), dtype=np.uint8)
+            t0 = time.perf_counter()
+            is_cuda = 'cuda' in str(self.device).lower() and torch.cuda.is_available()
+            if is_cuda:
+                torch.backends.cudnn.benchmark = False
+            shapes_to_warm = [
+                (sz, sz),
+                (max(32, (int(sz * 3 // 4) // 32) * 32), sz),
+                (max(32, (int(sz * 4 // 5) // 32) * 32), sz),
+                (max(32, (int(sz * 9 // 16) // 32) * 32), sz),
+            ]
+            unique_shapes = []
+            for shp in shapes_to_warm:
+                if shp not in unique_shapes:
+                    unique_shapes.append(shp)
+
             with torch.inference_mode():
-                _ = self.model(dummy, imgsz=sz, verbose=False)
+                for bh, bw in unique_shapes:
+                    black_img = np.zeros((bh, bw, 3), dtype=np.uint8)
+                    res = self.model(
+                        black_img,
+                        imgsz=sz,
+                        conf=conf_val,
+                        device=self.device,
+                        verbose=False
+                    )
+                    if res and len(res) > 0 and res[0].boxes is not None:
+                        _ = res[0].boxes.xyxy.cpu().numpy()
+                        _ = res[0].boxes.cls.cpu().numpy()
+                        _ = res[0].boxes.conf.cpu().numpy()
 
-            if 'cuda' in str(self.device).lower() and torch.cuda.is_available():
+            if is_cuda:
                 torch.cuda.synchronize()
 
             if not hasattr(self, '_warmed_sizes'):
                 self._warmed_sizes = set()
             self._warmed_sizes.add(sz)
-            _log.info(f"[v8s] Model warmup completed for imgsz={sz} on {self.device}")
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            _log.info(
+                "[v8s] Black-image pre-detect warmup completed for imgsz=%s (%d shapes) on %s in %.1f ms",
+                sz, len(unique_shapes), self.device, elapsed_ms
+            )
         except Exception as e:
             _log.warning(f"[v8s] Model warmup warning: {e}")
 
@@ -60,14 +89,12 @@ class v8s(v5s):
         imgsz = int(pyuic.comboBox_imgsz.currentText())
         conf_thr_global = int(pyuic.spinBox_confidenc_score.value()) / 100
 
-        if hasattr(self, '_warmed_sizes') and imgsz not in self._warmed_sizes:
-            self.warmup(imgsz=imgsz)
-
         with torch.inference_mode():
             results = model_loader(
                 image,
                 imgsz=imgsz,
                 conf=conf_thr_global,
+                device=self.device,
                 verbose=False
             )
         
@@ -464,7 +491,7 @@ class v8s(v5s):
                     else:
                         list_register.pop(reg_str, None)
 
-            # Trích xuất toàn bộ hạng mục Task vi phạm đưa vào fail_labels để hiển thị lên HUD
+            # Trích xuất toàn bộ kết quả Task (cả OK lẫn NG) đưa vào fail_labels để hiển thị đầy đủ dữ liệu đo lên HUD
             if fail_labels is not None and task_results:
                 for t in task_results:
                     t_name = t.get('task_name') or f"Task-{t.get('task_id', '')}"
@@ -481,54 +508,36 @@ class v8s(v5s):
                                     orig = vb.get('_orig_candidate')
                                     if isinstance(orig, dict):
                                         orig['color'] = COLOR_NG
-                        failing_rules = [r for r in t.get('rules', []) if not r.get('pass')]
-                        if failing_rules:
-                            for r in failing_rules:
-                                lbl1 = r.get('label_1', '')
-                                lbl2 = r.get('label_2', '')
-                                op = r.get('operator', '')
-                                p1 = r.get('param_1', '')
-                                p2 = r.get('param_2', '')
-                                reason = r.get('reason')
 
+                    all_rules = t.get('rules') or []
+                    if all_rules:
+                        for r in all_rules:
+                            r_is_ng = not bool(r.get('pass'))
+                            lbl1 = r.get('label_1', '')
+                            lbl2 = r.get('label_2', '')
+
+                            if r_is_ng:
                                 # Tô màu đỏ cho box tham gia vào rule vi phạm
                                 for d in draw_candidates:
                                     if d.get('label') in (lbl1, lbl2):
                                         d['color'] = COLOR_NG
 
-                                if reason:
-                                    desc = f"{reason}"
-                                elif op.startswith('DIST_') or r.get('is_distance'):
-                                    comp_op = op.replace('DIST_X_', '').replace('DIST_Y_', '').replace('DIST_', '')
-                                    d_val = r.get('lhs_val', 0.0) or 0.0
-                                    thresh = r.get('rhs_val', 0.0) or 0.0
-                                    pfx = "DistX" if op.startswith('DIST_X_') else ("DistY" if op.startswith('DIST_Y_') else "Dist")
-                                    desc = f"{pfx}[{lbl1}.{p1}-{lbl2}.{p2}]: {d_val:.1f}px {comp_op} {thresh:.1f}px"
-                                elif op in ('INSIDE', 'OUTSIDE', 'OVERLAP') or r.get('is_spatial'):
-                                    desc = f"{lbl1} {op} {lbl2}"
-                                else:
-                                    v1 = r.get('lhs_val')
-                                    v2 = r.get('rhs_val')
-                                    if v1 is not None and v2 is not None:
-                                        desc = f"{lbl1}.{p1} {op} {lbl2}.{p2} ({v1:.1f}px vs {v2:.1f}px)"
-                                    else:
-                                        desc = f"{lbl1}.{p1} {op} {lbl2}.{p2}"
-
-                                fail_labels.append({
-                                    'type': 'TASK',
-                                    'label': t_name,
-                                    'status': 'NG',
-                                    'is_ng': True,
-                                    'text': f"Task: {t_name} [{desc}]"
-                                })
-                        else:
+                            desc = format_rule_hud_desc(r)
                             fail_labels.append({
                                 'type': 'TASK',
                                 'label': t_name,
-                                'status': 'NG',
-                                'is_ng': True,
-                                'text': t.get('desc') or t.get('text') or f"Task: {t_name} (NG)"
+                                'status': 'NG' if r_is_ng else 'OK',
+                                'is_ng': r_is_ng,
+                                'text': f"Task: {t_name} [{desc}]"
                             })
+                    elif not t.get('pass'):
+                        fail_labels.append({
+                            'type': 'TASK',
+                            'label': t_name,
+                            'status': 'NG',
+                            'is_ng': True,
+                            'text': t.get('desc') or t.get('text') or f"Task: {t_name} (NG)"
+                        })
                     else:
                         fail_labels.append({
                             'type': 'TASK',

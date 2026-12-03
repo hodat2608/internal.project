@@ -444,12 +444,129 @@ class AutoLabelWorker(QtCore.QThread):
     progress_signal = QtCore.pyqtSignal(int, int)
     finished_signal = QtCore.pyqtSignal(bool, str)
 
-    def __init__(self, model, folder, base_conf, class_settings):
+    def __init__(self, model, folder, base_conf, class_settings, write_mode="append", dedup_iou=0.85):
         super().__init__()
         self.model = model
         self.folder = folder
         self.base_conf = base_conf
         self.class_settings = class_settings
+        self.write_mode = str(write_mode or "append").lower()
+        self.dedup_iou = float(dedup_iou)
+
+    @staticmethod
+    def _bbox_iou_xywh(b1, b2):
+        cx1, cy1, w1, h1 = b1
+        cx2, cy2, w2, h2 = b2
+        x1_min, y1_min = cx1 - w1 / 2.0, cy1 - h1 / 2.0
+        x1_max, y1_max = cx1 + w1 / 2.0, cy1 + h1 / 2.0
+        x2_min, y2_min = cx2 - w2 / 2.0, cy2 - h2 / 2.0
+        x2_max, y2_max = cx2 + w2 / 2.0, cy2 + h2 / 2.0
+
+        inter_x1 = max(x1_min, x2_min)
+        inter_y1 = max(y1_min, y2_min)
+        inter_x2 = min(x1_max, x2_max)
+        inter_y2 = min(y1_max, y2_max)
+        inter_w = max(0.0, inter_x2 - inter_x1)
+        inter_h = max(0.0, inter_y2 - inter_y1)
+        inter_area = inter_w * inter_h
+        if inter_area <= 0.0:
+            return 0.0
+        area1 = max(0.0, w1 * h1)
+        area2 = max(0.0, w2 * h2)
+        union = area1 + area2 - inter_area
+        return (inter_area / union) if union > 0.0 else 0.0
+
+    @staticmethod
+    def _parse_existing_boxes(lines):
+        parsed = []
+        for ln in lines:
+            parts = ln.strip().split()
+            if len(parts) >= 5:
+                try:
+                    cid = int(float(parts[0]))
+                    cx, cy, w, h = float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4])
+                    parsed.append((cid, (cx, cy, w, h)))
+                except ValueError:
+                    pass
+        return parsed
+
+    def _prepare_classes_and_id_map(self, names):
+        """
+        Chuẩn bị danh sách classes.txt và bảng ánh xạ model_class_id -> final_class_id:
+        - Chế độ 'overwrite': ghi đè classes.txt bằng self.model.names.
+        - Chế độ 'append' / 'skip': giữ nguyên thứ tự & ID của classes.txt cũ (nếu có),
+          chỉ nối thêm các class mới được bật vào cuối danh sách để không làm lệch ID nhãn cũ.
+        """
+        classes_txt_path = os.path.join(self.folder, "classes.txt")
+        sorted_model_ids = sorted(names.keys())
+
+        if self.write_mode == "overwrite":
+            final_classes = [str(names[i]).strip() for i in sorted_model_ids]
+            id_map = {cid: idx for idx, cid in enumerate(sorted_model_ids)}
+            with open(classes_txt_path, "w", encoding="utf-8") as f:
+                for cname in final_classes:
+                    f.write(f"{cname}\n")
+            self.log_signal.emit(f"[OVERWRITE] Đã ghi mới classes.txt ({len(final_classes)} class)")
+            return final_classes, id_map
+
+        # Đọc classes.txt cũ nếu đã tồn tại
+        old_classes = []
+        if os.path.isfile(classes_txt_path):
+            with open(classes_txt_path, "r", encoding="utf-8", errors="ignore") as f:
+                old_classes = [ln.strip() for ln in f.readlines() if ln.strip()]
+
+        if old_classes:
+            final_classes = list(old_classes)
+            name_to_id = {c: idx for idx, c in enumerate(final_classes)}
+            id_map = {}
+            added_classes = []
+
+            for cid in sorted_model_ids:
+                cname = str(names[cid]).strip()
+                if cname in name_to_id:
+                    id_map[cid] = name_to_id[cname]
+                else:
+                    s = self.class_settings.get(cid)
+                    if s is not None and s.enabled:
+                        new_id = len(final_classes)
+                        final_classes.append(cname)
+                        name_to_id[cname] = new_id
+                        id_map[cid] = new_id
+                        added_classes.append((new_id, cname))
+
+            with open(classes_txt_path, "w", encoding="utf-8") as f:
+                for cname in final_classes:
+                    f.write(f"{cname}\n")
+
+            if added_classes:
+                added_str = ", ".join(f"{nid}:{n}" for nid, n in added_classes)
+                self.log_signal.emit(
+                    f"[APPEND] Giữ nguyên {len(old_classes)} class cũ trong classes.txt | "
+                    f"Thêm mới vào cuối: [{added_str}] (Tổng: {len(final_classes)} class)"
+                )
+            else:
+                self.log_signal.emit(
+                    f"[APPEND] Giữ nguyên classes.txt cũ ({len(final_classes)} class, không phát sinh tên class mới)"
+                )
+
+            # Log bảng ánh xạ cho các class đang bật để người dùng dễ đối chiếu
+            active_maps = []
+            for cid in sorted_model_ids:
+                s = self.class_settings.get(cid)
+                if s is not None and s.enabled and cid in id_map:
+                    active_maps.append(f"{cid}({names[cid]})->{id_map[cid]}")
+            if active_maps:
+                self.log_signal.emit(f"Ánh xạ Class ID đang bật: {', '.join(active_maps)}")
+
+            return final_classes, id_map
+        else:
+            final_classes = [str(names[i]).strip() for i in sorted_model_ids]
+            id_map = {cid: idx for idx, cid in enumerate(sorted_model_ids)}
+            with open(classes_txt_path, "w", encoding="utf-8") as f:
+                for cname in final_classes:
+                    f.write(f"{cname}\n")
+            self.log_signal.emit(f"Folder chưa có classes.txt cũ -> Đã tạo mới ({len(final_classes)} class)")
+            return final_classes, id_map
 
     def run(self):
         try:
@@ -464,16 +581,29 @@ class AutoLabelWorker(QtCore.QThread):
                 return
 
             names = self.model.names
-            classes_txt_path = os.path.join(self.folder, "classes.txt")
-            with open(classes_txt_path, "w", encoding="utf-8") as f:
-                for i in sorted(names.keys()):
-                    f.write(f"{names[i]}\n")
-            self.log_signal.emit(f"Đã tạo file classes.txt ({len(names)} class)")
+            _, id_map = self._prepare_classes_and_id_map(names)
 
             total = len(image_files)
+            total_added_boxes = 0
+            total_skipped_files = 0
+
             for idx, img_path in enumerate(image_files, start=1):
                 base = os.path.splitext(os.path.basename(img_path))[0]
                 label_path = os.path.join(self.folder, base + ".txt")
+
+                existing_lines = []
+                if os.path.isfile(label_path):
+                    with open(label_path, "r", encoding="utf-8", errors="ignore") as f:
+                        existing_lines = [ln.strip() for ln in f.readlines() if ln.strip()]
+
+                # Chế độ SKIP: bỏ qua ảnh đã có file .txt có nhãn
+                if self.write_mode == "skip" and existing_lines:
+                    total_skipped_files += 1
+                    self.log_signal.emit(
+                        f"[{idx}/{total}] {os.path.basename(img_path)} -> bỏ qua (đã có {len(existing_lines)} nhãn cũ)"
+                    )
+                    self.progress_signal.emit(idx, total)
+                    continue
 
                 try:
                     results = self.model.predict(source=img_path, conf=self.base_conf, verbose=False)
@@ -482,9 +612,12 @@ class AutoLabelWorker(QtCore.QThread):
                     self.progress_signal.emit(idx, total)
                     continue
 
-                lines = []
+                new_lines = []
                 kept = 0
+                dup_skipped = 0
                 total_raw = 0
+                existing_boxes = self._parse_existing_boxes(existing_lines) if self.write_mode == "append" else []
+
                 if results and results[0].boxes is not None:
                     r = results[0]
                     total_raw = len(r.boxes)
@@ -505,20 +638,55 @@ class AutoLabelWorker(QtCore.QThread):
                         if b_conf < s.conf or not (s.w_min < w_px < s.w_max) or not (s.h_min < h_px < s.h_max):
                             continue
 
+                        mapped_cid = id_map.get(cid, cid)
                         cx, cy, w, h = [float(v) for v in xywhn[j].tolist()]
-                        lines.append(f"{cid} {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}")
+
+                        # Chống trùng lặp box cùng class ID khi ở chế độ Gộp thêm (APPEND)
+                        if self.write_mode == "append" and existing_boxes:
+                            is_dup = False
+                            cand_box = (cx, cy, w, h)
+                            for ex_cid, ex_box in existing_boxes:
+                                if ex_cid == mapped_cid and self._bbox_iou_xywh(cand_box, ex_box) >= self.dedup_iou:
+                                    is_dup = True
+                                    break
+                            if is_dup:
+                                dup_skipped += 1
+                                continue
+                            existing_boxes.append((mapped_cid, cand_box))
+
+                        new_lines.append(f"{mapped_cid} {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}")
                         kept += 1
 
-                with open(label_path, "w", encoding="utf-8") as f:
-                    f.write("\n".join(lines))
+                if self.write_mode == "append":
+                    # Giữ nguyên toàn bộ nhãn cũ và nối thêm các nhãn mới vào phía sau
+                    combined_lines = existing_lines + new_lines
+                    if combined_lines or not os.path.isfile(label_path):
+                        with open(label_path, "w", encoding="utf-8") as f:
+                            f.write("\n".join(combined_lines))
+                    total_added_boxes += kept
+                    dup_info = f" | bỏ trùng: {dup_skipped}" if dup_skipped else ""
+                    self.log_signal.emit(
+                        f"[{idx}/{total}] {os.path.basename(img_path)} -> giữ cũ: {len(existing_lines)} | "
+                        f"thêm mới: +{kept}{dup_info} | tổng: {len(combined_lines)} box"
+                    )
+                else:
+                    with open(label_path, "w", encoding="utf-8") as f:
+                        f.write("\n".join(new_lines))
+                    total_added_boxes += kept
+                    self.log_signal.emit(
+                        f"[{idx}/{total}] {os.path.basename(img_path)} -> ghi mới {kept}/{total_raw} box"
+                    )
 
-                self.log_signal.emit(
-                    f"[{idx}/{total}] {os.path.basename(img_path)} -> giữ {kept}/{total_raw} box"
-                )
                 self.progress_signal.emit(idx, total)
 
             self.log_signal.emit("--- AUTO LABEL HOÀN TẤT CHO TOÀN BỘ FOLDER ---")
-            self.finished_signal.emit(True, f"Đã hoàn thành gắn nhãn cho {total} ảnh.")
+            if self.write_mode == "append":
+                done_msg = f"Đã hoàn thành gộp thêm +{total_added_boxes} nhãn mới vào {total} ảnh (giữ nguyên nhãn cũ)."
+            elif self.write_mode == "skip":
+                done_msg = f"Hoàn tất {total} ảnh (bỏ qua {total_skipped_files} ảnh đã có nhãn, thêm {total_added_boxes} box mới)."
+            else:
+                done_msg = f"Đã hoàn thành gắn nhãn (ghi đè) cho {total} ảnh ({total_added_boxes} box)."
+            self.finished_signal.emit(True, done_msg)
 
         except Exception as e:
             self.log_signal.emit(f"LỖI AUTO LABEL: {e}")
@@ -719,6 +887,33 @@ class YoloStudioApp(QtWidgets.QMainWindow, Ui_MainWindow):
         # Cập nhật giao diện chế độ train ban đầu
         self._on_yolo_version_changed()
         self._on_train_mode_changed()
+
+        # Bổ sung chọn chế độ ghi file .txt cho Tab Auto Label (Gộp thêm / Ghi đè / Bỏ qua)
+        self._setup_autolabel_write_mode_ui()
+
+    def _setup_autolabel_write_mode_ui(self):
+        if not hasattr(self, "alConfigGrid") or hasattr(self, "comboAlWriteMode"):
+            return
+        self.lblAlWriteMode = QtWidgets.QLabel("Chế độ ghi nhãn:", self.groupAlConfig)
+        self.comboAlWriteMode = QtWidgets.QComboBox(self.groupAlConfig)
+        self.comboAlWriteMode.addItem("Gộp thêm vào .txt cũ (Giữ nhãn cũ + thêm nhãn mới)", "append")
+        self.comboAlWriteMode.addItem("Ghi đè toàn bộ file .txt (Xóa nhãn cũ)", "overwrite")
+        self.comboAlWriteMode.addItem("Bỏ qua ảnh đã có file .txt", "skip")
+        self.comboAlWriteMode.setToolTip(
+            "• Gộp thêm (Khuyên dùng): Giữ nguyên nhãn cũ & ID trong classes.txt cũ, tự động thêm class mới vào cuối và nối box mới vào sau các dòng cũ.\n"
+            "• Ghi đè: Xóa nội dung file .txt cũ và ghi lại hoàn toàn bằng kết quả mới.\n"
+            "• Bỏ qua: Chỉ gắn nhãn các ảnh chưa có file .txt."
+        )
+        self.lblAlWriteModeHint = QtWidgets.QLabel(
+            "Mẹo: Khi thêm nhãn mới bằng model mới, hãy tích bật (Enable) đúng nhãn mới ở bảng bên phải và giữ chế độ 'Gộp thêm'.",
+            self.groupAlConfig,
+        )
+        self.lblAlWriteModeHint.setWordWrap(True)
+        self.lblAlWriteModeHint.setProperty("role", "hint")
+
+        self.alConfigGrid.addWidget(self.lblAlWriteMode, 4, 0, 1, 1)
+        self.alConfigGrid.addWidget(self.comboAlWriteMode, 4, 1, 1, 2)
+        self.alConfigGrid.addWidget(self.lblAlWriteModeHint, 5, 1, 1, 2)
 
     def eventFilter(self, source, event):
         if source == self.lblImageView and event.type() == QtCore.QEvent.Resize:
@@ -1589,11 +1784,38 @@ class YoloStudioApp(QtWidgets.QMainWindow, Ui_MainWindow):
             return
 
         base_conf = self.dspinAlBaseConf.value()
+        write_mode = self.comboAlWriteMode.currentData() if hasattr(self, "comboAlWriteMode") else "append"
+
+        # Cảnh báo an toàn nếu chọn 'Ghi đè' trên folder đã có sẵn file .txt nhãn
+        if write_mode == "overwrite":
+            existing_txts = [
+                f for f in os.listdir(self.al_folder)
+                if f.lower().endswith(".txt") and f.lower() != "classes.txt"
+            ]
+            if existing_txts:
+                reply = QtWidgets.QMessageBox.question(
+                    self,
+                    "Xác nhận ghi đè nhãn cũ",
+                    f"Folder đang có sẵn {len(existing_txts)} file nhãn .txt.\n"
+                    "Chế độ 'Ghi đè' sẽ XÓA SẠCH các nhãn cũ này!\n\n"
+                    "Bạn có chắc chắn muốn tiếp tục? (Chọn No để đổi sang 'Gộp thêm')",
+                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                    QtWidgets.QMessageBox.No,
+                )
+                if reply != QtWidgets.QMessageBox.Yes:
+                    return
+
         self.btnAlStart.setEnabled(False)
         self.txtAlLog.clear()
         self.progressAl.setValue(0)
 
-        self.al_thread = AutoLabelWorker(self.al_model, self.al_folder, base_conf, self.al_class_settings)
+        self.al_thread = AutoLabelWorker(
+            self.al_model,
+            self.al_folder,
+            base_conf,
+            self.al_class_settings,
+            write_mode=write_mode,
+        )
         self.al_thread.log_signal.connect(self._al_log)
         self.al_thread.progress_signal.connect(lambda cur, tot: self._update_al_progress(cur, tot))
         self.al_thread.finished_signal.connect(self._on_al_finished)

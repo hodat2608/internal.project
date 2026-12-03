@@ -34,6 +34,7 @@ class EditLineDialog(QDialog):
         parent: Optional[QWidget] = None
     ):
         super().__init__(parent)
+        self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint)
         self.row_data = dict(row_data or {})
         self.model_column = list(model_column or [])
         self.camera_name = str(camera_name)

@@ -397,7 +397,8 @@ class DeveloperAuthDialog(QDialog):
         layout.addLayout(btn_layout)
 
     def _verify(self):
-        EXPECTED_HASH = "1424ec7b330114f392bdbe04bdb05d534253a66f6a5b4c5b3edfe5d50b2ccf4d" #beyourself
+        #28062000@
+        EXPECTED_HASH = "6c020b07f11d7ca75f0074ff7378db0ae2de5d751536c810ed89c5e8268b8821"
         user_input_hash = hashlib.sha256(self.key_input.text().encode("utf-8")).hexdigest()
         if user_input_hash == EXPECTED_HASH:
             self.authenticated = True

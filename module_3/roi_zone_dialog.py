@@ -124,6 +124,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                         max(0.0, min(1.0, float(rect[3])))
                     ],
                     'target_label': str(z.get('target_label') or 'ALL'),
+                    'position_mode': str(z.get('position_mode') or 'CENTER').upper(),
                     'min_count': int(z.get('min_count', 1)),
                     'follow_label_enabled': bool(z.get('follow_label_enabled', False)),
                     'anchor_label': str(z.get('anchor_label') or ''),
@@ -138,7 +139,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
         """Lấy danh sách các vùng ROI đã chuẩn hóa."""
         return self.zones
 
-    def add_new_zone(self, zone_type='INSPECTION', target_label='ALL', rect=None, follow_label_enabled=False, anchor_label='', follow_mode='CENTER'):
+    def add_new_zone(self, zone_type='INSPECTION', target_label='ALL', rect=None, follow_label_enabled=False, anchor_label='', follow_mode='CENTER', position_mode='CENTER'):
         """Thêm thủ công một vùng ROI mới."""
         if rect is None:
             rect = [0.15, 0.15, 0.55, 0.55]
@@ -148,6 +149,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
             'zone_type': zone_type,
             'rect': rect,
             'target_label': target_label,
+            'position_mode': str(position_mode or 'CENTER').upper(),
             'min_count': 1 if zone_type == 'PRESENCE' else 0,
             'follow_label_enabled': follow_label_enabled,
             'anchor_label': anchor_label,
@@ -329,7 +331,15 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
             else:  # INSPECTION
                 border_color = QColor(16, 185, 129)  # Xanh ngọc (Kiểm tra lỗi)
                 fill_color = QColor(16, 185, 129, 30)
-                type_tag = "KIỂM TRA"
+                pos_mode = str(z.get('position_mode') or 'CENTER').upper()
+                pos_tag_map = {
+                    'EDGE': ' · CẠNH',
+                    'EDGE_LEFT': ' · CẠNH TRÁI',
+                    'EDGE_RIGHT': ' · CẠNH PHẢI',
+                    'EDGE_TOP': ' · CẠNH TRÊN',
+                    'EDGE_BOTTOM': ' · CẠNH DƯỚI',
+                }
+                type_tag = f"KIỂM TRA{pos_tag_map.get(pos_mode, '')}"
 
             # Fill
             painter.fillRect(q_box, fill_color)
@@ -539,6 +549,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                     'zone_type': 'INSPECTION',
                     'rect': [round(rx1, 4), round(ry1, 4), round(rx2, 4), round(ry2, 4)],
                     'target_label': 'ALL',
+                    'position_mode': 'CENTER',
                     'min_count': 0,
                     'follow_label_enabled': False,
                     'anchor_label': '',
@@ -594,7 +605,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
         self.setWindowTitle(f"🖼️ ROI & Masking Configuration - Model {self.model_id}")
         self.setFont(QFont("Segoe UI", 10))
-        self.resize(1450, 900)
+        self.resize(1450, 950)
         self.setMinimumSize(1380, 850)
 
         self._updating_form = False
@@ -862,6 +873,21 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         self.combo_zone_label.currentTextChanged.connect(self._on_zone_field_changed)
         layout_zd.addRow("Nhãn Áp Dụng:", self.combo_zone_label)
 
+        self.combo_position_mode = QtWidgets.QComboBox()
+        self.combo_position_mode.addItem("🎯 Tâm nhãn (Center X, Center Y)", "CENTER")
+        self.combo_position_mode.addItem("📐 Cạnh nhãn (Bất kỳ cạnh nào nằm trong ROI)", "EDGE")
+        self.combo_position_mode.addItem("⬅️ Cạnh trái (X_MIN nằm trong ROI)", "EDGE_LEFT")
+        self.combo_position_mode.addItem("➡️ Cạnh phải (X_MAX nằm trong ROI)", "EDGE_RIGHT")
+        self.combo_position_mode.addItem("⬆️ Cạnh trên (Y_MIN nằm trong ROI)", "EDGE_TOP")
+        self.combo_position_mode.addItem("⬇️ Cạnh dưới (Y_MAX nằm trong ROI)", "EDGE_BOTTOM")
+        self.combo_position_mode.setToolTip(
+            "Chỉ áp dụng cho vùng INSPECTION:\n"
+            "- Tâm nhãn: Tâm (Center X, Center Y) nằm trong ROI là NG.\n"
+            "- Cạnh nhãn: Chỉ cần tọa độ cạnh nằm trong ROI là NG, ngoài ROI là OK."
+        )
+        self.combo_position_mode.currentIndexChanged.connect(self._on_position_mode_changed)
+        layout_zd.addRow("Kiểu Vị Trí (ROI):", self.combo_position_mode)
+
         self.spin_min_count = QtWidgets.QSpinBox()
         self.spin_min_count.setRange(1, 100)
         self.spin_min_count.setValue(1)
@@ -1025,6 +1051,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 'zone_type': 'INSPECTION',
                 'rect': [0.1, 0.1, 0.6, 0.6],
                 'target_label': 'ALL',
+                'position_mode': 'CENTER',
                 'min_count': 0,
                 'follow_label_enabled': False,
                 'anchor_label': self.available_labels[0] if self.available_labels else '',
@@ -1047,7 +1074,16 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
             z_type = z.get('zone_type', 'INSPECTION')
             if z_type == 'INSPECTION':
-                type_display = "🟢 INSPECTION"
+                pos_mode = str(z.get('position_mode') or 'CENTER').upper()
+                pos_short_map = {
+                    'CENTER': 'Tâm',
+                    'EDGE': 'Cạnh',
+                    'EDGE_LEFT': 'Cạnh trái',
+                    'EDGE_RIGHT': 'Cạnh phải',
+                    'EDGE_TOP': 'Cạnh trên',
+                    'EDGE_BOTTOM': 'Cạnh dưới',
+                }
+                type_display = f"🟢 INSPECTION ({pos_short_map.get(pos_mode, 'Tâm')})"
             elif z_type == 'EXCLUSION':
                 type_display = "🔴 EXCLUSION"
             elif z_type == 'PRESENCE':
@@ -1091,6 +1127,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             self.txt_zone_name.setEnabled(False)
             self.combo_zone_type.setEnabled(False)
             self.combo_zone_label.setEnabled(False)
+            self.combo_position_mode.setEnabled(False)
             self.spin_min_count.setEnabled(False)
             self.chk_follow_label.setEnabled(False)
             self.combo_anchor_label.setEnabled(False)
@@ -1123,6 +1160,11 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             self.combo_zone_label.setCurrentIndex(idx_lbl)
         else:
             self.combo_zone_label.setEditText(target_lbl)
+
+        # Position Mode (Tâm / Cạnh cho INSPECTION)
+        pos_mode = str(z.get('position_mode') or 'CENTER').upper()
+        idx_pos = self.combo_position_mode.findData(pos_mode)
+        self.combo_position_mode.setCurrentIndex(idx_pos if idx_pos >= 0 else 0)
 
         # Min Count
         self.spin_min_count.setValue(int(z.get('min_count', 1)))
@@ -1158,22 +1200,47 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         if not self._updating_form:
             self._on_zone_field_changed()
 
-    def _on_zone_type_changed(self, idx: int):
+    def _on_position_mode_changed(self, _idx: int):
+        self._update_zone_hint(self.combo_zone_type.currentIndex())
+        if not self._updating_form:
+            self._on_zone_field_changed()
+
+    def _update_zone_hint(self, idx: int):
         is_follow = self.chk_follow_label.isChecked()
         anchor_text = f" (🎯 Bám nhãn '{self.combo_anchor_label.currentText().strip()}')" if is_follow else ""
 
         if idx == 0:  # INSPECTION
-            self.spin_min_count.setEnabled(False)
+            pos_mode = self.combo_position_mode.currentData() or 'CENTER'
+            pos_desc_map = {
+                'CENTER': "khi <b>tâm (Center X, Center Y)</b> của nhãn nằm trong vùng ROI sẽ báo <b>NG</b>",
+                'EDGE': "chỉ cần <b>bất kỳ cạnh nào</b> của khung nhãn nằm trong vùng ROI sẽ báo <b>NG</b>, ngoài ROI là <b>OK</b>",
+                'EDGE_LEFT': "chỉ cần <b>cạnh trái (X_MIN)</b> của khung nhãn nằm trong vùng ROI sẽ báo <b>NG</b>, ngoài ROI là <b>OK</b>",
+                'EDGE_RIGHT': "chỉ cần <b>cạnh phải (X_MAX)</b> của khung nhãn nằm trong vùng ROI sẽ báo <b>NG</b>, ngoài ROI là <b>OK</b>",
+                'EDGE_TOP': "chỉ cần <b>cạnh trên (Y_MIN)</b> của khung nhãn nằm trong vùng ROI sẽ báo <b>NG</b>, ngoài ROI là <b>OK</b>",
+                'EDGE_BOTTOM': "chỉ cần <b>cạnh dưới (Y_MAX)</b> của khung nhãn nằm trong vùng ROI sẽ báo <b>NG</b>, ngoài ROI là <b>OK</b>",
+            }
+            pos_desc = pos_desc_map.get(pos_mode, pos_desc_map['CENTER'])
             self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #10b981; color: #334155; padding: 6px 8px; font-size: 10pt;")
-            self.lbl_zone_hint.setText(f"👉 <b>🟢 Vùng Kiểm Tra Lỗi (Inspection){anchor_text}:</b> Bất kỳ đối tượng (object) nào xuất hiện bên trong vùng ROI sẽ kích hoạt lỗi <b>NG</b>.")
+            self.lbl_zone_hint.setText(f"👉 <b>🟢 Vùng Kiểm Tra Lỗi (Inspection){anchor_text}:</b> Đối tượng áp dụng {pos_desc}.")
         elif idx == 1:  # EXCLUSION
-            self.spin_min_count.setEnabled(False)
             self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #ef4444; color: #334155; padding: 6px 8px; font-size: 10pt;")
-            self.lbl_zone_hint.setText(f"👉 <b>🔴 Vùng Bỏ Qua Lỗi (Mask){anchor_text}:</b> Bất kỳ đối tượng (object) nào xuất hiện bên trong vùng ROI sẽ bị bỏ qua</b>.")
+            self.lbl_zone_hint.setText(f"👉 <b>🔴 Vùng Bỏ Qua Lỗi (Mask){anchor_text}:</b> Bất kỳ đối tượng (object) nào xuất hiện bên trong vùng ROI sẽ bị bỏ qua.")
         else:  # PRESENCE
-            self.spin_min_count.setEnabled(True)
             self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #3b82f6; color: #334155; padding: 6px 8px; font-size: 10pt;")
             self.lbl_zone_hint.setText(f"👉 <b>🔵 Vùng Hiện Diện Đối Tượng (Presence){anchor_text}:</b> Bắt buộc phải có đối tượng (object) xuất hiện bên trong (≥ số lượng tối thiểu), nếu thiếu sẽ phán định <b>NG</b>.")
+
+    def _on_zone_type_changed(self, idx: int):
+        if idx == 0:  # INSPECTION
+            self.combo_position_mode.setEnabled(True)
+            self.spin_min_count.setEnabled(False)
+        elif idx == 1:  # EXCLUSION
+            self.combo_position_mode.setEnabled(False)
+            self.spin_min_count.setEnabled(False)
+        else:  # PRESENCE
+            self.combo_position_mode.setEnabled(False)
+            self.spin_min_count.setEnabled(True)
+
+        self._update_zone_hint(idx)
 
         if not self._updating_form:
             self._on_zone_field_changed()
@@ -1201,6 +1268,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             else:
                 z['target_label'] = lbl_txt
 
+            z['position_mode'] = self.combo_position_mode.currentData() or 'CENTER'
             z['min_count'] = self.spin_min_count.value()
 
             z['follow_label_enabled'] = self.chk_follow_label.isChecked()

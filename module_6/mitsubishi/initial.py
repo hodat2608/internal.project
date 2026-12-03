@@ -160,9 +160,12 @@ class SocketClient:
                 a = 'WR '
                 b = ' '
                 c = '\x0D'
-                d = a+ register + b + str(data) + c
+                d = a+ str(register) + b + str(data) + c
                 datasend  = d.encode("UTF-8")
                 self.sock.sendall(datasend)
                 datares = self.sock.recv(1024)
-        except:
-            pass
+                if not datares:
+                    return None
+                return datares
+        except Exception:
+            return None

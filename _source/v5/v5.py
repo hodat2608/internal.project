@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Optional
 from PyQt5.QtCore import Qt
-import os,datetime
+import os, datetime, time
 from module_1.root_path import resource_path
 from module_3.handle_option_models import COLUMN_MAPPING
 LOGO_WATERMARK = "Detected by YOLO V5 Architecture"
@@ -342,8 +342,8 @@ def get_model_config(pyuic, keys_mapping: list) -> list:
 
 class v5s:
 
-    def __init__(self, path_pt: str, device: str = 'cpu'):
-        self.device = device.split('-')[0]
+    def __init__(self, path_pt: str, device: str = 'cpu', imgsz: int = 640, conf: float = 0.25):
+        self.device = device.split('-')[0].strip()
         self.keys_mapping = list(COLUMN_MAPPING.keys())
         self.source_model = (
             torch.hub.load(
@@ -352,28 +352,53 @@ class v5s:
             ).to(device=torch.device(self.device))
         )
         self._warmed_sizes = set()
-        self.warmup(imgsz=640)
+        # Tạo ảnh đen & chạy detect đầy đủ ngay sau khi load model, trước khi return model ra các tác vụ khác
+        self.warmup(imgsz=imgsz, conf=conf)
 
-    def warmup(self, imgsz=640):
-        """Làm nóng (warmup) model YOLOv5 trước ngay khi load để triệt tiêu độ trễ (cold-start) ở bức ảnh đầu tiên trên chuyền."""
+    def warmup(self, imgsz=640, conf=0.25):
+        """
+        Tạo ảnh đen (cả khung vuông và tỷ lệ camera công nghiệp 4:3, 5:4, 16:9)
+        và chạy detect đầy đủ ngay sau khi load model YOLOv5 để triệt tiêu độ trễ ảnh đầu tiên (cold-start).
+        """
         try:
             sz = int(imgsz)
             if hasattr(self, '_warmed_sizes') and sz in self._warmed_sizes:
                 return
-            if 'cuda' in str(self.device).lower() and torch.cuda.is_available():
-                torch.backends.cudnn.benchmark = True
 
-            dummy = np.zeros((sz, sz, 3), dtype=np.uint8)
+            t0 = time.perf_counter()
+            is_cuda = 'cuda' in str(self.device).lower() and torch.cuda.is_available()
+            if is_cuda:
+                torch.backends.cudnn.benchmark = False
+
+            shapes_to_warm = [
+                (sz, sz),
+                (max(32, (int(sz * 3 // 4) // 32) * 32), sz),
+                (max(32, (int(sz * 4 // 5) // 32) * 32), sz),
+                (max(32, (int(sz * 9 // 16) // 32) * 32), sz),
+            ]
+            unique_shapes = []
+            for shp in shapes_to_warm:
+                if shp not in unique_shapes:
+                    unique_shapes.append(shp)
+
             with torch.inference_mode():
-                _ = self.source_model(dummy, size=sz)
+                for bh, bw in unique_shapes:
+                    black_img = np.zeros((bh, bw, 3), dtype=np.uint8)
+                    res = self.source_model(black_img, size=sz)
+                    if hasattr(res, 'xyxy') and len(res.xyxy) > 0:
+                        _ = res.xyxy[0].cpu().numpy()
 
-            if 'cuda' in str(self.device).lower() and torch.cuda.is_available():
+            if is_cuda:
                 torch.cuda.synchronize()
 
             if not hasattr(self, '_warmed_sizes'):
                 self._warmed_sizes = set()
             self._warmed_sizes.add(sz)
-            _log.info(f"[v5s] Model warmup completed for size={sz} on {self.device}")
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            _log.info(
+                "[v5s] Black-image pre-detect warmup completed for size=%s (%d shapes) on %s in %.1f ms",
+                sz, len(unique_shapes), self.device, elapsed_ms
+            )
         except Exception as e:
             _log.warning(f"[v5s] Model warmup warning: {e}")
 
@@ -698,7 +723,7 @@ class v5s:
             ng_registers = set()
 
         try:
-            from module_3.task_calculator_engine import evaluate_task_calculator as _eval_engine
+            from module_3.task_calculator_engine import evaluate_task_calculator as _eval_engine, format_rule_hud_desc
             valid_boxes = []
             for d in draw_candidates:
                 valid_boxes.append({
@@ -840,7 +865,7 @@ class v5s:
                     else:
                         list_register.pop(reg_str, None)
 
-            # Trích xuất toàn bộ hạng mục Task vi phạm đưa vào fail_labels để hiển thị lên HUD
+            # Trích xuất toàn bộ kết quả Task (cả OK lẫn NG) đưa vào fail_labels để hiển thị đầy đủ dữ liệu đo lên HUD
             if fail_labels is not None and task_results:
                 for t in task_results:
                     t_name = t.get('task_name') or f"Task-{t.get('task_id', '')}"
@@ -857,54 +882,36 @@ class v5s:
                                     orig = vb.get('_orig_candidate')
                                     if isinstance(orig, dict):
                                         orig['color'] = COLOR_NG
-                        failing_rules = [r for r in t.get('rules', []) if not r.get('pass')]
-                        if failing_rules:
-                            for r in failing_rules:
-                                lbl1 = r.get('label_1', '')
-                                lbl2 = r.get('label_2', '')
-                                op = r.get('operator', '')
-                                p1 = r.get('param_1', '')
-                                p2 = r.get('param_2', '')
-                                reason = r.get('reason')
 
+                    all_rules = t.get('rules') or []
+                    if all_rules:
+                        for r in all_rules:
+                            r_is_ng = not bool(r.get('pass'))
+                            lbl1 = r.get('label_1', '')
+                            lbl2 = r.get('label_2', '')
+
+                            if r_is_ng:
                                 # Tô màu đỏ cho box tham gia vào rule vi phạm
                                 for d in draw_candidates:
                                     if d.get('label') in (lbl1, lbl2):
                                         d['color'] = COLOR_NG
 
-                                if reason:
-                                    desc = f"{reason}"
-                                elif op.startswith('DIST_') or r.get('is_distance'):
-                                    comp_op = op.replace('DIST_X_', '').replace('DIST_Y_', '').replace('DIST_', '')
-                                    d_val = r.get('lhs_val', 0.0) or 0.0
-                                    thresh = r.get('rhs_val', 0.0) or 0.0
-                                    pfx = "DistX" if op.startswith('DIST_X_') else ("DistY" if op.startswith('DIST_Y_') else "Dist")
-                                    desc = f"{pfx}[{lbl1}.{p1}-{lbl2}.{p2}]: {d_val:.1f}px {comp_op} {thresh:.1f}px"
-                                elif op in ('INSIDE', 'OUTSIDE', 'OVERLAP') or r.get('is_spatial'):
-                                    desc = f"{lbl1} {op} {lbl2}"
-                                else:
-                                    v1 = r.get('lhs_val')
-                                    v2 = r.get('rhs_val')
-                                    if v1 is not None and v2 is not None:
-                                        desc = f"{lbl1}.{p1} {op} {lbl2}.{p2} ({v1:.1f}px vs {v2:.1f}px)"
-                                    else:
-                                        desc = f"{lbl1}.{p1} {op} {lbl2}.{p2}"
-
-                                fail_labels.append({
-                                    'type': 'TASK',
-                                    'label': t_name,
-                                    'status': 'NG',
-                                    'is_ng': True,
-                                    'text': f"Task: {t_name} [{desc}]"
-                                })
-                        else:
+                            desc = format_rule_hud_desc(r)
                             fail_labels.append({
                                 'type': 'TASK',
                                 'label': t_name,
-                                'status': 'NG',
-                                'is_ng': True,
-                                'text': t.get('desc') or t.get('text') or f"Task: {t_name} (NG)"
+                                'status': 'NG' if r_is_ng else 'OK',
+                                'is_ng': r_is_ng,
+                                'text': f"Task: {t_name} [{desc}]"
                             })
+                    elif not t.get('pass'):
+                        fail_labels.append({
+                            'type': 'TASK',
+                            'label': t_name,
+                            'status': 'NG',
+                            'is_ng': True,
+                            'text': t.get('desc') or t.get('text') or f"Task: {t_name} (NG)"
+                        })
                     else:
                         fail_labels.append({
                             'type': 'TASK',
