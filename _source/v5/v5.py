@@ -525,7 +525,7 @@ class v5s:
             tasks_for_model = active_tasks_dict
 
         # Áp dụng bộ lọc không gian ROI (EXCLUSION / INSPECTION / PRESENCE) trước khi phán định nhãn
-        from module_3.roi_zone_engine import apply_roi_spatial_filter
+        from module_3.roi_zone_engine import apply_roi_spatial_filter, is_label_managed_by_roi_presence
         img_h, img_w = image.shape[:2]
         draw_candidates, effective_names = apply_roi_spatial_filter(
             draw_candidates, tasks_for_model, img_w, img_h
@@ -553,6 +553,11 @@ class v5s:
             if is_label_managed_by_multishot(label, tasks_for_model):
                 if not is_ok_rule and not is_ng_rule:
                     continue
+
+            # Nếu nhãn này đang được quản lý điều kiện số lượng bởi vùng ROI PRESENCE,
+            # nhường quyền phán định OK/NG của nhãn này cho ROI PRESENCE để không bị xung đột với bảng Parameters.
+            if is_label_managed_by_roi_presence(label, tasks_for_model):
+                continue
 
             detected_count = name_counts.get(label, 0)
             reg            = str(cfg.get('register') or '').strip()

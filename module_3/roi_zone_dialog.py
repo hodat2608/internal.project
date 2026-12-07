@@ -58,6 +58,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
     """
     zoneSelected = QtCore.pyqtSignal(int)
     zonesChanged = QtCore.pyqtSignal()
+    anchorRefPicked = QtCore.pyqtSignal(float, float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -69,17 +70,19 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
         self.pixmap: QPixmap = None
         self.image_w = 0
         self.image_h = 0
+        self.sample_image_path = None
 
         # Danh sách các vùng ROI: [ { 'id', 'name', 'zone_type', 'rect': [x1,y1,x2,y2], 'target_label', 'min_count' }, ... ]
         self.zones = []
         self.selected_idx = -1
 
         # Trạng thái chuột tương tác
-        self._interaction_mode = 'NONE'  # 'NONE', 'CREATING', 'MOVING', 'RESIZING'
+        self._interaction_mode = 'NONE'  # 'NONE', 'CREATING', 'MOVING', 'RESIZING', 'DRAGGING_ANCHOR'
         self._active_handle = HANDLE_NONE
         self._drag_start_pos = None
         self._drag_current_pos = None
         self._original_rect = None  # [x1, y1, x2, y2] normalized khi bắt đầu drag/resize
+        self._pick_anchor_mode = False
 
     def load_image_from_path(self, file_path: str) -> bool:
         """Tải ảnh từ tệp tin cục bộ."""
@@ -91,8 +94,47 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
         self.pixmap = pm
         self.image_w = pm.width()
         self.image_h = pm.height()
+        self.sample_image_path = file_path
         self.update()
         return True
+
+    def set_pick_anchor_mode(self, enabled: bool):
+        """Bật/tắt chế độ click chọn tọa độ tâm nhãn mẫu (Anchor Ref) trực tiếp trên ảnh."""
+        self._pick_anchor_mode = bool(enabled)
+        self.setCursor(Qt.CrossCursor if self._pick_anchor_mode else Qt.ArrowCursor)
+        self.update()
+
+    @staticmethod
+    def _get_zone_anchor_ref(z: dict) -> tuple:
+        """Lấy tọa độ chuẩn hóa (ref_ax, ref_ay) của tâm nhãn mẫu cho vùng ở chế độ OFFSET."""
+        rect = z.get('rect', [0.1, 0.1, 0.5, 0.5])
+        roi_cx = (rect[0] + rect[2]) / 2.0
+        roi_cy = (rect[1] + rect[3]) / 2.0
+        ref_pos = z.get('anchor_ref_pos')
+        if isinstance(ref_pos, (list, tuple)) and len(ref_pos) == 2:
+            try:
+                return max(0.0, min(1.0, float(ref_pos[0]))), max(0.0, min(1.0, float(ref_pos[1])))
+            except (ValueError, TypeError):
+                pass
+        dx = float(z.get('offset_dx', 0.0) or 0.0)
+        dy = float(z.get('offset_dy', 0.0) or 0.0)
+        return max(0.0, min(1.0, roi_cx - dx)), max(0.0, min(1.0, roi_cy - dy))
+
+    @staticmethod
+    def _sync_zone_offset_from_rect(z: dict):
+        """Cập nhật lại (offset_dx, offset_dy) = (roi_center - anchor_ref) khi kéo/resize ROI."""
+        if not z.get('follow_label_enabled'):
+            return
+        if str(z.get('follow_mode') or 'CENTER').upper() != 'OFFSET':
+            return
+        ref_pos = z.get('anchor_ref_pos')
+        if not (isinstance(ref_pos, (list, tuple)) and len(ref_pos) == 2):
+            return
+        rect = z.get('rect', [0.1, 0.1, 0.5, 0.5])
+        roi_cx = (rect[0] + rect[2]) / 2.0
+        roi_cy = (rect[1] + rect[3]) / 2.0
+        z['offset_dx'] = round(roi_cx - float(ref_pos[0]), 4)
+        z['offset_dy'] = round(roi_cy - float(ref_pos[1]), 4)
 
     def load_image_from_numpy(self, img_rgb: np.ndarray) -> bool:
         """Tải ảnh trực tiếp từ mảng numpy RGB (ví dụ từ camera)."""
@@ -116,6 +158,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                 self.zones.append({
                     'id': str(z.get('id') or uuid.uuid4().hex[:6]),
                     'name': str(z.get('name') or f"Vùng_{len(self.zones)+1}"),
+                    'rule_enabled': bool(z.get('rule_enabled', True)),
                     'zone_type': str(z.get('zone_type') or 'INSPECTION').upper(),
                     'rect': [
                         max(0.0, min(1.0, float(rect[0]))),
@@ -125,10 +168,17 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                     ],
                     'target_label': str(z.get('target_label') or 'ALL'),
                     'position_mode': str(z.get('position_mode') or 'CENTER').upper(),
-                    'min_count': int(z.get('min_count', 1)),
+                    'exclusion_scope': str(z.get('exclusion_scope') or 'INSIDE').strip().upper(),
+                    'min_count': int(z.get('target_count', z.get('min_count', 1))),
+                    'target_count': int(z.get('target_count', z.get('min_count', 1))),
+                    'count_operator': str(z.get('count_operator') or '<').strip(),
+                    'target_role': str(z.get('target_role') or 'OK_LABEL').strip().upper(),
                     'follow_label_enabled': bool(z.get('follow_label_enabled', False)),
                     'anchor_label': str(z.get('anchor_label') or ''),
-                    'follow_mode': str(z.get('follow_mode') or 'CENTER')
+                    'follow_mode': str(z.get('follow_mode') or 'CENTER').upper(),
+                    'offset_dx': round(float(z.get('offset_dx', 0.0) or 0.0), 4),
+                    'offset_dy': round(float(z.get('offset_dy', 0.0) or 0.0), 4),
+                    'anchor_ref_pos': list(z['anchor_ref_pos']) if isinstance(z.get('anchor_ref_pos'), (list, tuple)) and len(z.get('anchor_ref_pos')) == 2 else None,
                 })
         self.selected_idx = 0 if self.zones else -1
         self.update()
@@ -139,21 +189,44 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
         """Lấy danh sách các vùng ROI đã chuẩn hóa."""
         return self.zones
 
-    def add_new_zone(self, zone_type='INSPECTION', target_label='ALL', rect=None, follow_label_enabled=False, anchor_label='', follow_mode='CENTER', position_mode='CENTER'):
+    def add_new_zone(
+        self,
+        zone_type='INSPECTION',
+        target_label='ALL',
+        rect=None,
+        follow_label_enabled=False,
+        anchor_label='',
+        follow_mode='CENTER',
+        position_mode='CENTER',
+        target_count=None,
+        count_operator='<',
+        target_role='OK_LABEL',
+        rule_enabled=True,
+        exclusion_scope='INSIDE'
+    ):
         """Thêm thủ công một vùng ROI mới."""
         if rect is None:
             rect = [0.15, 0.15, 0.55, 0.55]
+        cnt_val = int(target_count) if target_count is not None else (1 if zone_type == 'PRESENCE' else 0)
         new_z = {
             'id': uuid.uuid4().hex[:6],
             'name': f"Vùng {len(self.zones)+1}",
+            'rule_enabled': bool(rule_enabled),
             'zone_type': zone_type,
             'rect': rect,
             'target_label': target_label,
             'position_mode': str(position_mode or 'CENTER').upper(),
-            'min_count': 1 if zone_type == 'PRESENCE' else 0,
+            'exclusion_scope': str(exclusion_scope or 'INSIDE').strip().upper(),
+            'min_count': cnt_val,
+            'target_count': cnt_val,
+            'count_operator': str(count_operator or '<').strip(),
+            'target_role': str(target_role or 'OK_LABEL').strip().upper(),
             'follow_label_enabled': follow_label_enabled,
             'anchor_label': anchor_label,
-            'follow_mode': follow_mode
+            'follow_mode': follow_mode,
+            'offset_dx': 0.0,
+            'offset_dy': 0.0,
+            'anchor_ref_pos': None,
         }
         self.zones.append(new_z)
         self.selected_idx = len(self.zones) - 1
@@ -278,12 +351,14 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
         # =========================================================================
         # HIỆU ỨNG LÀM ĐEN MỜ / HIGHLIGHT VÙNG ROI (DIMMING & HIGHLIGHT EFFECT)
         # =========================================================================
-        # 1. Với các vùng INSPECTION & PRESENCE (Khu vực bắt lỗi / kiểm tra linh kiện):
-        #    -> Vùng NGOÀI các ROI này sẽ bị làm đen mờ (dimmed) để làm nổi bật (highlight) khu vực kiểm tra.
+        # 1. Với các vùng INSPECTION, PRESENCE, HIGHLIGHT (rule_enabled=False) và EXCLUSION (OUTSIDE):
+        #    -> Vùng NGOÀI các ROI này sẽ bị làm đen mờ (dimmed) để làm nổi bật (highlight) khu vực giữ lại.
         clear_rects = []
         for z in self.zones:
+            rule_en = bool(z.get('rule_enabled', True))
             z_type = z.get('zone_type', 'INSPECTION')
-            if z_type in ('INSPECTION', 'PRESENCE'):
+            ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
+            if (not rule_en) or z_type in ('INSPECTION', 'PRESENCE') or (z_type == 'EXCLUSION' and ex_scope == 'OUTSIDE'):
                 clear_rects.append(self._norm_to_px(z['rect'], draw_rect))
 
         # Nếu đang kéo chuột vẽ vùng mới (Drafting) và chưa phải EXCLUSION:
@@ -304,30 +379,46 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
             # Phủ lớp mờ đen bán trong suốt ngoài vùng kiểm tra (Highlight Spotlight)
             painter.fillPath(outside_dim_path, QColor(0, 0, 0, 140))
 
-        # 2. Với vùng EXCLUSION (Vùng Che / Bỏ Qua Nhiễu):
+        # 2. Với vùng EXCLUSION (INSIDE - Vùng Che bên trong):
         #    -> Vùng BÊN TRONG ROI EXCLUSION sẽ bị làm đen mờ (che / mask), ngoài vùng giữ ảnh gốc
         for z in self.zones:
-            if z.get('zone_type') == 'EXCLUSION':
+            ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
+            if bool(z.get('rule_enabled', True)) and z.get('zone_type') == 'EXCLUSION' and ex_scope != 'OUTSIDE':
                 ex_box = self._norm_to_px(z['rect'], draw_rect)
                 painter.fillRect(ex_box, QColor(0, 0, 0, 160))
 
         # Vẽ từng vùng ROI
         for idx, z in enumerate(self.zones):
             is_sel = (idx == self.selected_idx)
+            rule_en = bool(z.get('rule_enabled', True))
             z_type = z.get('zone_type', 'INSPECTION')
             q_box = self._norm_to_px(z['rect'], draw_rect)
             is_follow = bool(z.get('follow_label_enabled', False))
             anchor_lbl = str(z.get('anchor_label') or '')
 
-            # Phối màu theo loại vùng
-            if z_type == 'EXCLUSION':
-                border_color = QColor(239, 68, 68)   # Đỏ cam (Mask / Che nhiễu)
-                fill_color = QColor(239, 68, 68, 30)
-                type_tag = "MASK (CHE)"
+            # Phối màu theo chế độ / loại vùng
+            if not rule_en:
+                border_color = QColor(6, 182, 212)   # Xanh Cyan nổi bật (Chỉ Highlight)
+                fill_color = QColor(6, 182, 212, 24)
+                type_tag = "HIGHLIGHT"
+            elif z_type == 'EXCLUSION':
+                ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
+                if ex_scope == 'OUTSIDE':
+                    border_color = QColor(168, 85, 247)   # Tím (Bỏ qua bên ngoài ROI, chỉ giữ bên trong)
+                    fill_color = QColor(168, 85, 247, 26)
+                    type_tag = "BỎ QUA NGOÀI ROI"
+                else:
+                    border_color = QColor(239, 68, 68)    # Đỏ cam (Mask / Bỏ qua bên trong ROI)
+                    fill_color = QColor(239, 68, 68, 30)
+                    type_tag = "MASK (BỎ QUA TRONG)"
             elif z_type == 'PRESENCE':
-                border_color = QColor(59, 130, 246)  # Xanh dương (Hiện diện)
+                border_color = QColor(59, 130, 246)  # Xanh dương (Hiện diện / Đếm số lượng)
                 fill_color = QColor(59, 130, 246, 30)
-                type_tag = f"HIỆN DIỆN (≥{z.get('min_count', 1)})"
+                t_cnt = int(z.get('target_count', z.get('min_count', 1)))
+                c_op = str(z.get('count_operator') or '<').strip()
+                t_role = str(z.get('target_role') or 'OK_LABEL').strip().upper()
+                role_tag = "NG" if t_role == 'NG_LABEL' else "OK"
+                type_tag = f"HIỆN DIỆN · {role_tag} (NG nếu {c_op}{t_cnt})"
             else:  # INSPECTION
                 border_color = QColor(16, 185, 129)  # Xanh ngọc (Kiểm tra lỗi)
                 fill_color = QColor(16, 185, 129, 30)
@@ -354,7 +445,10 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
 
             # Badge tiêu đề vùng (hiển thị kèm icon bám nhãn 🎯 nếu kích hoạt)
             follow_str = f" 🎯{anchor_lbl}" if is_follow and anchor_lbl else (" 🎯Follow" if is_follow else "")
-            badge_text = f"[{type_tag}{follow_str}] {z.get('name', '')} ({z.get('target_label', 'ALL')})"
+            if not rule_en:
+                badge_text = f"[{type_tag}{follow_str}] {z.get('name', '')}"
+            else:
+                badge_text = f"[{type_tag}{follow_str}] {z.get('name', '')} ({z.get('target_label', 'ALL')})"
             painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
             fm = painter.fontMetrics()
             tw = fm.width(badge_text) + 12
@@ -372,6 +466,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
             painter.drawText(badge_rect, Qt.AlignCenter, badge_text)
 
             # Nếu là vùng bám nhãn định vị: Vẽ biểu tượng tâm ngắm (crosshair target) ở tâm ROI
+            # Nếu kiểu OFFSET: vẽ thêm điểm Tâm Nhãn Mẫu (kéo thả được) và đường nét đứt vàng hiển thị khoảng cách (ΔX, ΔY)
             if is_follow:
                 mcx = q_box.center().x()
                 mcy = q_box.center().y()
@@ -381,6 +476,37 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                 painter.setBrush(Qt.NoBrush)
                 painter.drawEllipse(QPoint(mcx, mcy), 5, 5)
 
+                if str(z.get('follow_mode') or 'CENTER').upper() == 'OFFSET':
+                    ref_ax, ref_ay = self._get_zone_anchor_ref(z)
+                    ax_px = draw_rect.left() + int(round(ref_ax * draw_rect.width()))
+                    ay_px = draw_rect.top() + int(round(ref_ay * draw_rect.height()))
+                    # Đường nét đứt vàng nối tâm nhãn mẫu -> tâm ROI
+                    painter.setPen(QPen(QColor(250, 204, 21), 2.0, Qt.DashLine))
+                    painter.drawLine(ax_px, ay_px, mcx, mcy)
+                    # Điểm mốc Tâm Nhãn Mẫu (Anchor Ref) màu vàng-hồng nổi bật (kéo thả được)
+                    painter.setPen(QPen(QColor(244, 63, 94), 2.0, Qt.SolidLine))
+                    painter.setBrush(QBrush(QColor(250, 204, 21)))
+                    painter.drawEllipse(QPoint(ax_px, ay_px), 7 if is_sel else 5, 7 if is_sel else 5)
+                    painter.setPen(QPen(QColor("#0f172a"), 1.5))
+                    painter.drawLine(ax_px - 10, ay_px, ax_px + 10, ay_px)
+                    painter.drawLine(ax_px, ay_px - 10, ax_px, ay_px + 10)
+
+                    # Nhãn nhỏ hiển thị tâm mẫu + độ lệch
+                    dx_v = float(z.get('offset_dx', 0.0) or 0.0)
+                    dy_v = float(z.get('offset_dy', 0.0) or 0.0)
+                    ref_tag = f"🎯 Tâm mẫu ({anchor_lbl or 'Anchor'}) | ΔX={dx_v:+.3f}, ΔY={dy_v:+.3f}"
+                    painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
+                    rfm = painter.fontMetrics()
+                    rtw = rfm.width(ref_tag) + 10
+                    rth = rfm.height() + 4
+                    rbx = max(draw_rect.left(), min(ax_px + 10, draw_rect.right() - rtw))
+                    rby = max(draw_rect.top(), min(ay_px - rth - 4, draw_rect.bottom() - rth))
+                    painter.setPen(Qt.NoPen)
+                    painter.setBrush(QBrush(QColor(15, 23, 42, 210)))
+                    painter.drawRoundedRect(QRect(rbx, rby, rtw, rth), 3, 3)
+                    painter.setPen(QColor(250, 204, 21))
+                    painter.drawText(QRect(rbx, rby, rtw, rth), Qt.AlignCenter, ref_tag)
+
             # Nếu đang chọn: Vẽ 8 resize handles
             if is_sel:
                 handles = self._get_handles_for_rect(q_box)
@@ -388,6 +514,16 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                 painter.setBrush(QBrush(QColor("#ffffff")))
                 for h_rect in handles.values():
                     painter.drawRect(h_rect)
+
+        # Banner hướng dẫn khi đang bật chế độ chấm tâm nhãn mẫu
+        if self._pick_anchor_mode:
+            banner_rect = QRect(draw_rect.left() + 10, draw_rect.top() + 10, min(520, max(200, draw_rect.width() - 20)), 32)
+            painter.setPen(QPen(QColor(250, 204, 21), 1.5))
+            painter.setBrush(QBrush(QColor(15, 23, 42, 225)))
+            painter.drawRoundedRect(banner_rect, 6, 6)
+            painter.setPen(QColor(250, 204, 21))
+            painter.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            painter.drawText(banner_rect, Qt.AlignCenter, "📍 Click vào TÂM của Nhãn Định Vị (Anchor) trên ảnh mẫu để lưu khoảng cách!")
 
         # Vẽ vùng đang được kéo tạo mới (Drafting)
         if self._interaction_mode == 'CREATING' and self._drag_start_pos and self._drag_current_pos:
@@ -408,6 +544,31 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
 
         draw_rect = self._get_draw_rect()
         pt = event.pos()
+
+        # 0. Chế độ click đặt điểm Tâm Nhãn Mẫu (Anchor Ref) cho kiểu OFFSET
+        if self._pick_anchor_mode and 0 <= self.selected_idx < len(self.zones) and draw_rect.contains(pt):
+            nx, ny = self._px_to_norm(pt, draw_rect)
+            z = self.zones[self.selected_idx]
+            z['anchor_ref_pos'] = [round(nx, 4), round(ny, 4)]
+            self._sync_zone_offset_from_rect(z)
+            self._pick_anchor_mode = False
+            self.setCursor(Qt.ArrowCursor)
+            self.update()
+            self.anchorRefPicked.emit(z['offset_dx'], z['offset_dy'])
+            self.zonesChanged.emit()
+            return
+
+        # 0b. Kiểm tra click kéo điểm Tâm Nhãn Mẫu (🎯 Anchor Ref) của vùng đang chọn ở chế độ OFFSET
+        if 0 <= self.selected_idx < len(self.zones):
+            sel_z = self.zones[self.selected_idx]
+            if sel_z.get('follow_label_enabled') and str(sel_z.get('follow_mode') or 'CENTER').upper() == 'OFFSET':
+                ref_ax, ref_ay = self._get_zone_anchor_ref(sel_z)
+                ax_px = draw_rect.left() + int(round(ref_ax * draw_rect.width()))
+                ay_px = draw_rect.top() + int(round(ref_ay * draw_rect.height()))
+                if abs(pt.x() - ax_px) <= 13 and abs(pt.y() - ay_px) <= 13:
+                    self._interaction_mode = 'DRAGGING_ANCHOR'
+                    self._drag_start_pos = pt
+                    return
 
         # Kiểm tra click vào handles của vùng đang chọn trước
         if 0 <= self.selected_idx < len(self.zones):
@@ -450,6 +611,20 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
         draw_rect = self._get_draw_rect()
         pt = event.pos()
 
+        if self._pick_anchor_mode:
+            self.setCursor(Qt.CrossCursor if draw_rect.contains(pt) else Qt.ArrowCursor)
+            return
+
+        # 0. Đang kéo điểm Tâm Nhãn Mẫu (Anchor Ref)
+        if self._interaction_mode == 'DRAGGING_ANCHOR' and 0 <= self.selected_idx < len(self.zones):
+            nx, ny = self._px_to_norm(pt, draw_rect)
+            z = self.zones[self.selected_idx]
+            z['anchor_ref_pos'] = [round(nx, 4), round(ny, 4)]
+            self._sync_zone_offset_from_rect(z)
+            self.update()
+            self.zonesChanged.emit()
+            return
+
         # 1. Đang kéo tạo vùng mới
         if self._interaction_mode == 'CREATING':
             self._drag_current_pos = pt
@@ -471,6 +646,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
             ny2 = ny1 + h
 
             self.zones[self.selected_idx]['rect'] = [round(nx1, 4), round(ny1, 4), round(nx2, 4), round(ny2, 4)]
+            self._sync_zone_offset_from_rect(self.zones[self.selected_idx])
             self.update()
             self.zonesChanged.emit()
             return
@@ -493,13 +669,23 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                 ny2 = max(oy1 + 0.02, min(1.0, oy2 + dy_norm))
 
             self.zones[self.selected_idx]['rect'] = [round(nx1, 4), round(ny1, 4), round(nx2, 4), round(ny2, 4)]
+            self._sync_zone_offset_from_rect(self.zones[self.selected_idx])
             self.update()
             self.zonesChanged.emit()
             return
 
         # 4. Di chuột bình thường -> Đổi icon con trỏ chuột phù hợp
         if 0 <= self.selected_idx < len(self.zones):
-            sel_rect = self._norm_to_px(self.zones[self.selected_idx]['rect'], draw_rect)
+            sel_z = self.zones[self.selected_idx]
+            if sel_z.get('follow_label_enabled') and str(sel_z.get('follow_mode') or 'CENTER').upper() == 'OFFSET':
+                ref_ax, ref_ay = self._get_zone_anchor_ref(sel_z)
+                ax_px = draw_rect.left() + int(round(ref_ax * draw_rect.width()))
+                ay_px = draw_rect.top() + int(round(ref_ay * draw_rect.height()))
+                if abs(pt.x() - ax_px) <= 13 and abs(pt.y() - ay_px) <= 13:
+                    self.setCursor(Qt.OpenHandCursor)
+                    return
+
+            sel_rect = self._norm_to_px(sel_z['rect'], draw_rect)
             handle = self._hit_test_handle(pt, sel_rect)
             if handle in (HANDLE_TL, HANDLE_BR):
                 self.setCursor(Qt.SizeFDiagCursor)
@@ -546,14 +732,22 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                 new_zone = {
                     'id': uuid.uuid4().hex[:6],
                     'name': f"Vùng {len(self.zones)+1}",
+                    'rule_enabled': True,
                     'zone_type': 'INSPECTION',
                     'rect': [round(rx1, 4), round(ry1, 4), round(rx2, 4), round(ry2, 4)],
                     'target_label': 'ALL',
                     'position_mode': 'CENTER',
+                    'exclusion_scope': 'INSIDE',
                     'min_count': 0,
+                    'target_count': 0,
+                    'count_operator': '<',
+                    'target_role': 'OK_LABEL',
                     'follow_label_enabled': False,
                     'anchor_label': '',
-                    'follow_mode': 'CENTER'
+                    'follow_mode': 'CENTER',
+                    'offset_dx': 0.0,
+                    'offset_dy': 0.0,
+                    'anchor_ref_pos': None,
                 }
                 self.zones.append(new_zone)
                 self.selected_idx = len(self.zones) - 1
@@ -751,6 +945,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         self.canvas = MultiZoneCanvasWidget(self)
         self.canvas.zoneSelected.connect(self._on_canvas_zone_selected)
         self.canvas.zonesChanged.connect(self._on_canvas_zones_changed)
+        self.canvas.anchorRefPicked.connect(self._on_anchor_ref_picked)
         left_layout.addWidget(self.canvas, 1)
 
         # Bottom Info Bar for Canvas
@@ -788,11 +983,11 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
         right_layout.addWidget(grp_info)
 
-        # 2. Chi tiết Vùng ROI được chọn
-        grp_zone_detail = QtWidgets.QGroupBox("🎯 2. Bảng Chi Tiết Vùng ROI Được Chọn")
-        grp_zone_detail.setStyleSheet(left_box.styleSheet())
-        layout_zd = QtWidgets.QFormLayout(grp_zone_detail)
-        layout_zd.setSpacing(8)
+        # 2. Danh sách các vùng ROI & Tên vùng (luôn dùng được kể cả khi chỉ Highlight)
+        self.grp_zone_list = QtWidgets.QGroupBox("📋 2. Danh Sách Vùng ROI")
+        self.grp_zone_list.setStyleSheet(left_box.styleSheet())
+        layout_zlist = QtWidgets.QFormLayout(self.grp_zone_list)
+        layout_zlist.setSpacing(8)
 
         # Bảng danh sách các vùng
         self.table_zones = QtWidgets.QTableWidget(0, 5)
@@ -814,10 +1009,10 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         header_tz.setSectionResizeMode(3, QtWidgets.QHeaderView.Interactive)
         header_tz.setSectionResizeMode(4, QtWidgets.QHeaderView.Interactive)
         self.table_zones.setColumnWidth(0, 130)
-        self.table_zones.setColumnWidth(1, 135)
+        self.table_zones.setColumnWidth(1, 145)
         self.table_zones.setColumnWidth(2, 120)
         self.table_zones.setColumnWidth(3, 115)
-        self.table_zones.setColumnWidth(4, 170)
+        self.table_zones.setColumnWidth(4, 160)
 
         self.table_zones.setStyleSheet("""
             QTableWidget {
@@ -850,11 +1045,22 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             }
         """)
         self.table_zones.itemSelectionChanged.connect(self._on_table_zone_selection_changed)
-        layout_zd.addRow(self.table_zones)
+        layout_zlist.addRow(self.table_zones)
 
         self.txt_zone_name = QtWidgets.QLineEdit()
         self.txt_zone_name.textChanged.connect(self._on_zone_field_changed)
-        layout_zd.addRow("Tên Vùng:", self.txt_zone_name)
+        layout_zlist.addRow("Tên Vùng:", self.txt_zone_name)
+
+        right_layout.addWidget(self.grp_zone_list)
+
+        # 3. GroupBox phía trên (Checkable): Điều kiện kiểm tra vùng ROI (Bỏ tích = Chỉ Highlight vùng quan tâm)
+        self.grp_zone_rules = QtWidgets.QGroupBox("⚙️ 3. Thiết Định Cấu Hình ROI")
+        self.grp_zone_rules.setCheckable(True)
+        self.grp_zone_rules.setChecked(True)
+        self.grp_zone_rules.setStyleSheet(left_box.styleSheet())
+        self.grp_zone_rules.toggled.connect(self._on_rule_enabled_toggled)
+        layout_zd = QtWidgets.QFormLayout(self.grp_zone_rules)
+        layout_zd.setSpacing(8)
 
         self.combo_zone_type = QtWidgets.QComboBox()
         self.combo_zone_type.addItems([
@@ -863,7 +1069,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             "🔵 PRESENCE"
         ])
         self.combo_zone_type.currentIndexChanged.connect(self._on_zone_type_changed)
-        layout_zd.addRow("Loại Vùng:", self.combo_zone_type)
+        layout_zd.addRow("Kiểu Vùng:", self.combo_zone_type)
 
         self.combo_zone_label = QtWidgets.QComboBox()
         self.combo_zone_label.setEditable(True)
@@ -871,7 +1077,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         for lbl in self.available_labels:
             self.combo_zone_label.addItem(lbl)
         self.combo_zone_label.currentTextChanged.connect(self._on_zone_field_changed)
-        layout_zd.addRow("Nhãn Áp Dụng:", self.combo_zone_label)
+        layout_zd.addRow("Nhãn Chỉ Định:", self.combo_zone_label)
 
         self.combo_position_mode = QtWidgets.QComboBox()
         self.combo_position_mode.addItem("🎯 Tâm nhãn (Center X, Center Y)", "CENTER")
@@ -888,30 +1094,46 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         self.combo_position_mode.currentIndexChanged.connect(self._on_position_mode_changed)
         layout_zd.addRow("Kiểu Vị Trí (ROI):", self.combo_position_mode)
 
+        self.combo_exclusion_scope = QtWidgets.QComboBox()
+        self.combo_exclusion_scope.addItem("🔴 Bỏ qua đối tượng BÊN TRONG vùng ROI ", "INSIDE")
+        self.combo_exclusion_scope.addItem("🟣 Bỏ qua đối tượng BÊN NGOÀI vùng ROI ", "OUTSIDE")
+        self.combo_exclusion_scope.setToolTip(
+            "Chỉ áp dụng cho vùng EXCLUSION:\n"
+            "- Bên trong ROI: Bỏ qua mọi đối tượng nằm TRONG vùng ROI.\n"
+            "- Bên ngoài ROI: Bỏ qua mọi đối tượng nằm NGOÀI vùng ROI, đối tượng kiểm tra Parameters / Task đánh giá bình thường."
+        )
+        self.combo_exclusion_scope.currentIndexChanged.connect(self._on_exclusion_scope_changed)
+        layout_zd.addRow("Phạm Vi Bỏ Qua:", self.combo_exclusion_scope)
+
+        self.combo_target_role = QtWidgets.QComboBox()
+        self.combo_target_role.addItem("🟢 LABEL OK", "OK_LABEL")
+        self.combo_target_role.addItem("🔴 LABEL NG", "NG_LABEL")
+        self.combo_target_role.setToolTip(
+            "Chỉ áp dụng cho vùng PRESENCE:\n"
+            "- Nhãn OK: Dùng cho nhãn kiểm tra OK (EX: label_ok, chọn toán tử '!=' 2 -> có 2 là OK, khác 2 là NG).\n"
+            "- Nhãn NG: Dùng cho nhãn kiểm tra NG (VD: label_ng, chọn toán tử '>' 2 -> trên 2 là NG, <= 2 là OK)."
+        )
+        self.combo_target_role.currentIndexChanged.connect(self._on_presence_rule_changed)
+        layout_zd.addRow("Loại Đối Tượng:", self.combo_target_role)
+
+        self.combo_count_operator = QtWidgets.QComboBox()
+        self.combo_count_operator.addItem("Khác (!=)", "!=")
+        self.combo_count_operator.addItem("Lớn hơn (>)", ">")
+        self.combo_count_operator.addItem("Bé hơn (<)", "<")
+        self.combo_count_operator.addItem("Lớn hơn hoặc bằng (>=)", ">=")
+        self.combo_count_operator.addItem("Bé hơn hoặc bằng (<=)", "<=")
+        self.combo_count_operator.setToolTip(
+            "Điều kiện số lượng để phán định NG trong vùng PRESENCE:\n"
+            "Nếu số lượng đếm được trong vùng ROI thỏa mãn toán tử với 'Số lượng chỉ định' => NG, ngược lại => OK."
+        )
+        self.combo_count_operator.currentIndexChanged.connect(self._on_presence_rule_changed)
+        layout_zd.addRow("Toán tử:", self.combo_count_operator)
+
         self.spin_min_count = QtWidgets.QSpinBox()
-        self.spin_min_count.setRange(1, 100)
+        self.spin_min_count.setRange(0, 1000)
         self.spin_min_count.setValue(1)
-        self.spin_min_count.valueChanged.connect(self._on_zone_field_changed)
-        layout_zd.addRow("Số lượng tối thiểu:", self.spin_min_count)
-
-        # --- TÙY CHỌN: TỌA ĐỘ VÙNG ROI FOLLOW THEO TỌA ĐỘ NHÃN ĐƯỢC CHỌN ---
-        self.chk_follow_label = QtWidgets.QCheckBox("🎯 Bám theo nhãn định vị (ROI Follows Label)")
-        self.chk_follow_label.setStyleSheet("font-weight: 600; color: #0f172a;")
-        self.chk_follow_label.toggled.connect(self._on_follow_label_toggled)
-        layout_zd.addRow("Chế Độ Định Vị:", self.chk_follow_label)
-
-        self.combo_anchor_label = QtWidgets.QComboBox()
-        self.combo_anchor_label.setEditable(True)
-        for lbl in self.available_labels:
-            self.combo_anchor_label.addItem(lbl)
-        self.combo_anchor_label.currentTextChanged.connect(self._on_zone_field_changed)
-        layout_zd.addRow("Nhãn Định Vị (Anchor):", self.combo_anchor_label)
-
-        self.combo_follow_mode = QtWidgets.QComboBox()
-        self.combo_follow_mode.addItem("Tâm nhãn (Giữ kích thước ROI vẽ)", "CENTER")
-        self.combo_follow_mode.addItem("Khớp khung Bounding Box của nhãn", "BBOX")
-        self.combo_follow_mode.currentIndexChanged.connect(self._on_zone_field_changed)
-        layout_zd.addRow("Kiểu Bám Tọa Độ:", self.combo_follow_mode)
+        self.spin_min_count.valueChanged.connect(self._on_presence_rule_changed)
+        layout_zd.addRow("Số lượng chỉ định:", self.spin_min_count)
 
         self.lbl_zone_hint = QtWidgets.QLabel()
         self.lbl_zone_hint.setWordWrap(True)
@@ -925,16 +1147,121 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         """)
         layout_zd.addRow(self.lbl_zone_hint)
 
-        right_layout.addWidget(grp_zone_detail)
+        right_layout.addWidget(self.grp_zone_rules)
 
-        # 3. Cấu hình thanh ghi PLC
-        grp_plc = QtWidgets.QGroupBox("🔌 3. Tín Hiệu Thanh Ghi PLC")
+        # 4. GroupBox phía dưới (riêng biệt): Chế độ định vị, Nhãn định vị & Kiểu bám tọa độ
+        self.grp_zone_follow = QtWidgets.QGroupBox("🎯 4.ROI Follow Label")
+        self.grp_zone_follow.setStyleSheet(left_box.styleSheet())
+        layout_follow = QtWidgets.QFormLayout(self.grp_zone_follow)
+        layout_follow.setSpacing(8)
+
+        self.chk_follow_label = QtWidgets.QCheckBox("🎯 Khớp nhãn định vị.")
+        self.chk_follow_label.setStyleSheet("font-weight: 600; color: #0f172a;")
+        self.chk_follow_label.toggled.connect(self._on_follow_label_toggled)
+        layout_follow.addRow("Chế Độ Định Vị:", self.chk_follow_label)
+
+        self.combo_anchor_label = QtWidgets.QComboBox()
+        self.combo_anchor_label.setEditable(True)
+        for lbl in self.available_labels:
+            self.combo_anchor_label.addItem(lbl)
+        self.combo_anchor_label.currentTextChanged.connect(self._on_zone_field_changed)
+        layout_follow.addRow("Nhãn Định Vị (Anchor):", self.combo_anchor_label)
+
+        self.combo_follow_mode = QtWidgets.QComboBox()
+        self.combo_follow_mode.addItem("Tâm nhãn (Trùng tâm với nhãn)", "CENTER")
+        self.combo_follow_mode.addItem("Khớp khung Bounding Box Label", "BBOX")
+        self.combo_follow_mode.addItem("Giữ khoảng cách tương đối (Offset từ tâm nhãn)", "OFFSET")
+        self.combo_follow_mode.currentIndexChanged.connect(self._on_follow_mode_changed)
+        layout_follow.addRow("Kiểu Khớp Tọa Độ:", self.combo_follow_mode)
+
+        offset_spin_layout = QtWidgets.QHBoxLayout()
+        self.spin_offset_dx = QtWidgets.QDoubleSpinBox()
+        self.spin_offset_dx.setRange(-1.0, 1.0)
+        self.spin_offset_dx.setDecimals(4)
+        self.spin_offset_dx.setSingleStep(0.005)
+        self.spin_offset_dx.setPrefix("ΔX: ")
+        self.spin_offset_dx.setToolTip("Khoảng cách ngang tương đối (Tâm ROI - Tâm nhãn định vị), chuẩn hóa 0..1")
+        self.spin_offset_dx.valueChanged.connect(self._on_offset_spin_changed)
+
+        self.spin_offset_dy = QtWidgets.QDoubleSpinBox()
+        self.spin_offset_dy.setRange(-1.0, 1.0)
+        self.spin_offset_dy.setDecimals(4)
+        self.spin_offset_dy.setSingleStep(0.005)
+        self.spin_offset_dy.setPrefix("ΔY: ")
+        self.spin_offset_dy.setToolTip("Khoảng cách dọc tương đối (Tâm ROI - Tâm nhãn định vị), chuẩn hóa 0..1")
+        self.spin_offset_dy.valueChanged.connect(self._on_offset_spin_changed)
+
+        offset_spin_layout.addWidget(self.spin_offset_dx)
+        offset_spin_layout.addWidget(self.spin_offset_dy)
+        layout_follow.addRow("Khoảng Cách (Offset):", offset_spin_layout)
+
+        offset_btn_layout = QtWidgets.QHBoxLayout()
+        self.btn_pick_anchor_ref = QtWidgets.QPushButton("📍 Chấm Tâm Nhãn Mẫu")
+        self.btn_pick_anchor_ref.setCheckable(True)
+        self.btn_pick_anchor_ref.setCursor(Qt.PointingHandCursor)
+        self.btn_pick_anchor_ref.setStyleSheet("""
+            QPushButton {
+                background-color: #fef3c7;
+                color: #92400e;
+                border: 1px solid #fcd34d;
+                border-radius: 4px;
+                padding: 5px 10px;
+                font-weight: 600;
+            }
+            QPushButton:checked {
+                background-color: #f59e0b;
+                color: #ffffff;
+                border: 1px solid #d97706;
+            }
+            QPushButton:disabled {
+                background-color: #f1f5f9;
+                color: #94a3b8;
+                border: 1px solid #e2e8f0;
+            }
+        """)
+        self.btn_pick_anchor_ref.toggled.connect(self._on_pick_anchor_toggled)
+        offset_btn_layout.addWidget(self.btn_pick_anchor_ref)
+
+        self.btn_auto_detect_anchor = QtWidgets.QPushButton("🤖 Tự Detect Tâm Nhãn")
+        self.btn_auto_detect_anchor.setCursor(Qt.PointingHandCursor)
+        self.btn_auto_detect_anchor.setStyleSheet("""
+            QPushButton {
+                background-color: #e0f2fe;
+                color: #0369a1;
+                border: 1px solid #7dd3fc;
+                border-radius: 4px;
+                padding: 5px 10px;
+                font-weight: 600;
+            }
+            QPushButton:hover { background-color: #bae6fd; }
+            QPushButton:disabled {
+                background-color: #f1f5f9;
+                color: #94a3b8;
+                border: 1px solid #e2e8f0;
+            }
+        """)
+        self.btn_auto_detect_anchor.clicked.connect(self._on_auto_detect_anchor_ref)
+        offset_btn_layout.addWidget(self.btn_auto_detect_anchor)
+        layout_follow.addRow("Lấy Tâm Mẫu:", offset_btn_layout)
+
+        self.lbl_follow_hint = QtWidgets.QLabel()
+        self.lbl_follow_hint.setWordWrap(True)
+        self.lbl_follow_hint.setStyleSheet(
+            "background-color: #fffbeb; border-left: 3px solid #f59e0b; "
+            "color: #334155; padding: 5px 8px; font-size: 9.5pt; border-radius: 0 4px 4px 0;"
+        )
+        layout_follow.addRow(self.lbl_follow_hint)
+
+        right_layout.addWidget(self.grp_zone_follow)
+
+        # 5. Cấu hình thanh ghi PLC
+        grp_plc = QtWidgets.QGroupBox("🔌 5. Tín Hiệu Thanh Ghi PLC")
         grp_plc.setStyleSheet(left_box.styleSheet())
         layout_plc = QtWidgets.QFormLayout(grp_plc)
         layout_plc.setSpacing(8)
 
         self.txt_plc_register = QtWidgets.QLineEdit()
-        self.txt_plc_register.setPlaceholderText("Ví dụ: D110, M20, R300... (Để trống nếu không gửi)")
+        self.txt_plc_register.setPlaceholderText("Để trống nếu không gửi")
         layout_plc.addRow("Thanh ghi PLC:", self.txt_plc_register)
 
         self.spin_plc_state = QtWidgets.QSpinBox()
@@ -958,11 +1285,11 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
         self.combo_action_fail = QtWidgets.QComboBox()
         self.combo_action_fail.addItems(["NG", "WARNING", "IGNORE"])
-        layout_plc.addRow("Khi vi phạm:", self.combo_action_fail)
+        layout_plc.addRow("Phán Định:", self.combo_action_fail)
 
         self.txt_description = QtWidgets.QLineEdit()
-        self.txt_description.setPlaceholderText("Ghi chú nghiệp vụ...")
-        layout_plc.addRow("Ghi chú / Mô tả:", self.txt_description)
+        self.txt_description.setPlaceholderText("Ghi chú...")
+        layout_plc.addRow("Mô tả:", self.txt_description)
 
         right_layout.addWidget(grp_plc)
         right_layout.addStretch()
@@ -1048,11 +1375,16 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             zones = [{
                 'id': uuid.uuid4().hex[:6],
                 'name': 'Vùng Kiểm Tra 1',
+                'rule_enabled': True,
                 'zone_type': 'INSPECTION',
                 'rect': [0.1, 0.1, 0.6, 0.6],
                 'target_label': 'ALL',
                 'position_mode': 'CENTER',
+                'exclusion_scope': 'INSIDE',
                 'min_count': 0,
+                'target_count': 0,
+                'count_operator': '<',
+                'target_role': 'OK_LABEL',
                 'follow_label_enabled': False,
                 'anchor_label': self.available_labels[0] if self.available_labels else '',
                 'follow_mode': 'CENTER'
@@ -1072,8 +1404,11 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             item_name = QtWidgets.QTableWidgetItem(z.get('name', ''))
             item_name.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
+            rule_en = bool(z.get('rule_enabled', True))
             z_type = z.get('zone_type', 'INSPECTION')
-            if z_type == 'INSPECTION':
+            if not rule_en:
+                type_display = "✨ HIGHLIGHT"
+            elif z_type == 'INSPECTION':
                 pos_mode = str(z.get('position_mode') or 'CENTER').upper()
                 pos_short_map = {
                     'CENTER': 'Tâm',
@@ -1085,20 +1420,28 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 }
                 type_display = f"🟢 INSPECTION ({pos_short_map.get(pos_mode, 'Tâm')})"
             elif z_type == 'EXCLUSION':
-                type_display = "🔴 EXCLUSION"
+                ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
+                type_display = "🟣 EXCLUSION (Ngoài)" if ex_scope == 'OUTSIDE' else "🔴 EXCLUSION (Trong)"
             elif z_type == 'PRESENCE':
-                type_display = "🔵 PRESENCE"
+                t_cnt = int(z.get('target_count', z.get('min_count', 1)))
+                c_op = str(z.get('count_operator') or '<').strip()
+                t_role = str(z.get('target_role') or 'OK_LABEL').strip().upper()
+                role_short = "NG" if t_role == 'NG_LABEL' else "OK"
+                type_display = f"🔵 PRESENCE ({role_short} | {c_op}{t_cnt})"
             else:
                 type_display = str(z_type)
             item_type = QtWidgets.QTableWidgetItem(type_display)
             item_type.setTextAlignment(Qt.AlignCenter)
 
-            item_lbl = QtWidgets.QTableWidgetItem(str(z.get('target_label', 'ALL')))
+            lbl_display = "— (Chỉ Highlight)" if not rule_en else str(z.get('target_label', 'ALL'))
+            item_lbl = QtWidgets.QTableWidgetItem(lbl_display)
             item_lbl.setTextAlignment(Qt.AlignCenter)
 
             is_follow = bool(z.get('follow_label_enabled', False))
             anchor = str(z.get('anchor_label') or '')
-            follow_text = f"🎯 {anchor}" if is_follow and anchor else ("🎯 Có" if is_follow else "— Cố định")
+            f_mode = str(z.get('follow_mode') or 'CENTER').upper()
+            mode_suffix = " (Offset)" if f_mode == 'OFFSET' else (" (BBox)" if f_mode == 'BBOX' else "")
+            follow_text = f"🎯 {anchor}{mode_suffix}" if is_follow and anchor else (f"🎯 Có{mode_suffix}" if is_follow else "— Cố định")
             item_follow = QtWidgets.QTableWidgetItem(follow_text)
             item_follow.setTextAlignment(Qt.AlignCenter)
 
@@ -1124,14 +1467,12 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         zones = self.canvas.get_zones()
         if index < 0 or index >= len(zones):
             # Không chọn vùng nào
+            if self.btn_pick_anchor_ref.isChecked():
+                self.btn_pick_anchor_ref.setChecked(False)
+            self.canvas.set_pick_anchor_mode(False)
             self.txt_zone_name.setEnabled(False)
-            self.combo_zone_type.setEnabled(False)
-            self.combo_zone_label.setEnabled(False)
-            self.combo_position_mode.setEnabled(False)
-            self.spin_min_count.setEnabled(False)
-            self.chk_follow_label.setEnabled(False)
-            self.combo_anchor_label.setEnabled(False)
-            self.combo_follow_mode.setEnabled(False)
+            self.grp_zone_rules.setEnabled(False)
+            self.grp_zone_follow.setEnabled(False)
             self.txt_zone_name.setText("")
             self.lbl_zone_hint.setText("Chưa chọn vùng ROI nào. Hãy kéo chuột trên canvas để vẽ vùng mới hoặc bấm chọn một vùng.")
             return
@@ -1139,9 +1480,11 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         self._updating_form = True
         z = zones[index]
         self.txt_zone_name.setEnabled(True)
-        self.combo_zone_type.setEnabled(True)
-        self.combo_zone_label.setEnabled(True)
-        self.chk_follow_label.setEnabled(True)
+        self.grp_zone_rules.setEnabled(True)
+        self.grp_zone_follow.setEnabled(True)
+
+        rule_en = bool(z.get('rule_enabled', True))
+        self.grp_zone_rules.setChecked(rule_en)
 
         self.txt_zone_name.setText(z.get('name', ''))
 
@@ -1166,11 +1509,25 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         idx_pos = self.combo_position_mode.findData(pos_mode)
         self.combo_position_mode.setCurrentIndex(idx_pos if idx_pos >= 0 else 0)
 
-        # Min Count
-        self.spin_min_count.setValue(int(z.get('min_count', 1)))
+        # Exclusion Scope (Bên trong / Bên ngoài ROI cho EXCLUSION)
+        ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
+        idx_ex = self.combo_exclusion_scope.findData(ex_scope)
+        self.combo_exclusion_scope.setCurrentIndex(idx_ex if idx_ex >= 0 else 0)
+
+        # Presence Target Role & Count Operator & Target Count
+        t_role = str(z.get('target_role') or 'OK_LABEL').strip().upper()
+        idx_role = self.combo_target_role.findData(t_role)
+        self.combo_target_role.setCurrentIndex(idx_role if idx_role >= 0 else 0)
+
+        c_op = str(z.get('count_operator') or '<').strip()
+        idx_op = self.combo_count_operator.findData(c_op)
+        self.combo_count_operator.setCurrentIndex(idx_op if idx_op >= 0 else 2)
+
+        self.spin_min_count.setValue(int(z.get('target_count', z.get('min_count', 1))))
 
         # Follow Label
         is_follow = bool(z.get('follow_label_enabled', False))
+        self.chk_follow_label.setEnabled(True)
         self.chk_follow_label.setChecked(is_follow)
         self.combo_anchor_label.setEnabled(is_follow)
         self.combo_follow_mode.setEnabled(is_follow)
@@ -1191,23 +1548,241 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         else:
             self.combo_follow_mode.setCurrentIndex(0)
 
-        self._on_zone_type_changed(self.combo_zone_type.currentIndex())
+        self.spin_offset_dx.setValue(float(z.get('offset_dx', 0.0) or 0.0))
+        self.spin_offset_dy.setValue(float(z.get('offset_dy', 0.0) or 0.0))
+        self._update_follow_offset_controls()
+
+        if rule_en:
+            self._on_zone_type_changed(self.combo_zone_type.currentIndex())
+        else:
+            self._update_zone_hint(self.combo_zone_type.currentIndex())
         self._updating_form = False
+
+    def _update_follow_offset_controls(self):
+        is_follow = self.chk_follow_label.isChecked()
+        f_mode = self.combo_follow_mode.currentData() or 'CENTER'
+        is_offset = is_follow and (f_mode == 'OFFSET')
+
+        self.spin_offset_dx.setEnabled(is_offset)
+        self.spin_offset_dy.setEnabled(is_offset)
+        self.btn_pick_anchor_ref.setEnabled(is_offset)
+        self.btn_auto_detect_anchor.setEnabled(is_offset)
+        if not is_offset and self.btn_pick_anchor_ref.isChecked():
+            self.btn_pick_anchor_ref.setChecked(False)
+
+        if is_offset:
+            dx_v = self.spin_offset_dx.value()
+            dy_v = self.spin_offset_dy.value()
+            self.lbl_follow_hint.setVisible(True)
+            self.lbl_follow_hint.setText(
+                f"📐 <b>Giữ khoảng cách tương đối (Offset):</b> Bấm <b>'📍 Chấm Tâm Nhãn Mẫu'</b> (hoặc kéo điểm 🎯 vàng trên ảnh) "
+                f"vào tâm nhãn <b>'{self.combo_anchor_label.currentText().strip()}'</b>. "
+                f"Khi chạy thực tế, tâm ROI sẽ luôn giữ nguyên độ lệch <b>(ΔX={dx_v:+.4f}, ΔY={dy_v:+.4f})</b> so với tâm nhãn."
+            )
+        else:
+            self.lbl_follow_hint.setVisible(False)
+
+    def _on_rule_enabled_toggled(self, checked: bool):
+        if checked:
+            self._apply_zone_type_control_states(self.combo_zone_type.currentIndex())
+        self._update_zone_hint(self.combo_zone_type.currentIndex())
+        if not self._updating_form:
+            self._on_zone_field_changed()
 
     def _on_follow_label_toggled(self, checked: bool):
         self.combo_anchor_label.setEnabled(checked)
         self.combo_follow_mode.setEnabled(checked)
+        self._update_follow_offset_controls()
         if not self._updating_form:
             self._on_zone_field_changed()
+
+    def _on_follow_mode_changed(self, _idx: int):
+        # Nếu chuyển sang chế độ OFFSET mà chưa có anchor_ref_pos, khởi tạo mặc định tại tâm ROI hiện tại
+        if not self._updating_form and (self.combo_follow_mode.currentData() == 'OFFSET'):
+            idx = self.canvas.selected_idx
+            zones = self.canvas.get_zones()
+            if 0 <= idx < len(zones):
+                z = zones[idx]
+                if not (isinstance(z.get('anchor_ref_pos'), (list, tuple)) and len(z.get('anchor_ref_pos')) == 2):
+                    rect = z.get('rect', [0.1, 0.1, 0.5, 0.5])
+                    roi_cx = (rect[0] + rect[2]) / 2.0
+                    roi_cy = (rect[1] + rect[3]) / 2.0
+                    dx = float(z.get('offset_dx', 0.0) or 0.0)
+                    dy = float(z.get('offset_dy', 0.0) or 0.0)
+                    z['anchor_ref_pos'] = [round(max(0.0, min(1.0, roi_cx - dx)), 4), round(max(0.0, min(1.0, roi_cy - dy)), 4)]
+        self._update_follow_offset_controls()
+        if not self._updating_form:
+            self._on_zone_field_changed()
+
+    def _on_offset_spin_changed(self, _val: float):
+        if self._updating_form:
+            return
+        idx = self.canvas.selected_idx
+        zones = self.canvas.get_zones()
+        if 0 <= idx < len(zones):
+            z = zones[idx]
+            dx = round(float(self.spin_offset_dx.value()), 4)
+            dy = round(float(self.spin_offset_dy.value()), 4)
+            z['offset_dx'] = dx
+            z['offset_dy'] = dy
+            rect = z.get('rect', [0.1, 0.1, 0.5, 0.5])
+            roi_cx = (rect[0] + rect[2]) / 2.0
+            roi_cy = (rect[1] + rect[3]) / 2.0
+            z['anchor_ref_pos'] = [round(max(0.0, min(1.0, roi_cx - dx)), 4), round(max(0.0, min(1.0, roi_cy - dy)), 4)]
+            self._update_follow_offset_controls()
+            self.canvas.update()
+            self._refresh_zones_table()
+
+    def _on_pick_anchor_toggled(self, checked: bool):
+        self.canvas.set_pick_anchor_mode(checked)
+
+    def _on_anchor_ref_picked(self, dx: float, dy: float):
+        self._updating_form = True
+        self.btn_pick_anchor_ref.setChecked(False)
+        self.spin_offset_dx.setValue(float(dx))
+        self.spin_offset_dy.setValue(float(dy))
+        self._updating_form = False
+        self._update_follow_offset_controls()
+
+    def _on_auto_detect_anchor_ref(self):
+        """Tự chạy model đang nạp trên ảnh mẫu để tìm đúng tâm nhãn Anchor và tính khoảng cách (ΔX, ΔY)."""
+        idx = self.canvas.selected_idx
+        zones = self.canvas.get_zones()
+        if not (0 <= idx < len(zones)):
+            return
+        if self.canvas.pixmap is None or self.canvas.pixmap.isNull():
+            QtWidgets.QMessageBox.information(self, "Chưa có ảnh mẫu", "Vui lòng nhấn '📂 Tải Ảnh Mẫu' trước để tự detect tâm nhãn.")
+            return
+
+        anchor_lbl = self.combo_anchor_label.currentText().strip()
+        if not anchor_lbl:
+            QtWidgets.QMessageBox.warning(self, "Thiếu nhãn định vị", "Vui lòng chọn 'Nhãn Định Vị (Anchor)' trước.")
+            return
+
+        # Chuyển QPixmap trên canvas sang ảnh numpy RGB
+        qimg = self.canvas.pixmap.toImage().convertToFormat(QImage.Format_RGB888)
+        w, h = qimg.width(), qimg.height()
+        ptr = qimg.bits()
+        ptr.setsize(qimg.byteCount())
+        img_rgb = np.array(ptr, dtype=np.uint8).reshape((h, qimg.bytesPerLine()))[:, :w * 3].reshape((h, w, 3)).copy()
+
+        # Tìm model đã load sẵn trong Process_Model cho (camera_id, model_id)
+        found_box = None
+        try:
+            from module_3.handle_option_models import Process_Model
+            cam_num = str(self.camera_id).lower().replace("camera-", "").replace("built-in-", "").strip()
+            mod_num = str(self.model_id).lower().replace("model-", "").replace("model", "").strip()
+            model_obj = None
+            for attr in ('dict_loaded_models', 'loaded_models', 'models_cache'):
+                store = getattr(Process_Model, attr, None)
+                if isinstance(store, dict):
+                    for k, v in store.items():
+                        if isinstance(k, (tuple, list)) and len(k) >= 2:
+                            ck = str(k[0]).lower().replace("camera-", "").replace("built-in-", "").strip()
+                            mk = str(k[1]).lower().replace("model-", "").replace("model", "").strip()
+                            if ck == cam_num and mk == mod_num and v is not None:
+                                model_obj = v
+                                break
+                    if model_obj is not None:
+                        break
+
+            yolo_model = getattr(model_obj, 'model', model_obj) if model_obj is not None else None
+            if yolo_model is not None and hasattr(yolo_model, 'predict'):
+                # [FIX MÀU RGB -> BGR CHO ULTRALYTICS YOLOv8]
+                # `img_rgb` lấy từ QImage.Format_RGB888 đang ở hệ màu RGB, trong khi Ultralytics
+                # quy ước np.ndarray đầu vào là BGR (bên trong sẽ flip BGR -> RGB). Cần đổi sang BGR
+                # trước khi gọi predict() để model nhận đúng màu gốc như lúc train / yolo_studio.py.
+                img_bgr = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
+                results = yolo_model.predict(img_bgr, verbose=False)
+                if results and results[0].boxes is not None:
+                    r0 = results[0]
+                    names = getattr(r0, 'names', None) or getattr(yolo_model, 'names', {})
+                    best_conf = -1.0
+                    for box in r0.boxes:
+                        cid = int(box.cls[0].item())
+                        cname = str(names.get(cid, '') if isinstance(names, dict) else names[cid]).strip()
+                        conf = float(box.conf[0].item())
+                        if cname.lower() == anchor_lbl.lower() and conf > best_conf:
+                            best_conf = conf
+                            bx1, by1, bx2, by2 = [float(v) for v in box.xyxy[0].tolist()]
+                            found_box = (bx1, by1, bx2, by2)
+        except Exception as e:
+            _log.warning("Auto-detect anchor on sample image failed: %s", e)
+
+        if found_box is None:
+            QtWidgets.QMessageBox.information(
+                self,
+                "Chưa tự detect được nhãn mẫu",
+                f"Không tìm thấy nhãn '{anchor_lbl}' từ model hiện có trên ảnh mẫu.\n\n"
+                "👉 Bạn có thể nhấn nút '📍 Chấm Tâm Nhãn Mẫu' rồi click trực tiếp vào tâm nhãn trên ảnh (hoặc kéo điểm 🎯 vàng) để lưu khoảng cách chính xác."
+            )
+            return
+
+        ax_norm = ((found_box[0] + found_box[2]) / 2.0) / max(1.0, float(w))
+        ay_norm = ((found_box[1] + found_box[3]) / 2.0) / max(1.0, float(h))
+        z = zones[idx]
+        z['anchor_ref_pos'] = [round(ax_norm, 4), round(ay_norm, 4)]
+        self.canvas._sync_zone_offset_from_rect(z)
+        self._on_anchor_ref_picked(z['offset_dx'], z['offset_dy'])
+        self.canvas.update()
+        self._refresh_zones_table()
+        QtWidgets.QMessageBox.information(
+            self,
+            "Đã xác định tâm nhãn mẫu",
+            f"Đã tự động nhận diện tâm nhãn '{anchor_lbl}'!\n"
+            f"Khoảng cách tương đối đã lưu: ΔX = {z['offset_dx']:+.4f}, ΔY = {z['offset_dy']:+.4f}."
+        )
 
     def _on_position_mode_changed(self, _idx: int):
         self._update_zone_hint(self.combo_zone_type.currentIndex())
         if not self._updating_form:
             self._on_zone_field_changed()
 
+    def _on_exclusion_scope_changed(self, _idx: int):
+        self._update_zone_hint(self.combo_zone_type.currentIndex())
+        if not self._updating_form:
+            self._on_zone_field_changed()
+
+    def _on_presence_rule_changed(self, *_args):
+        self._update_zone_hint(self.combo_zone_type.currentIndex())
+        if not self._updating_form:
+            self._on_zone_field_changed()
+
+    def _apply_zone_type_control_states(self, idx: int):
+        if not self.grp_zone_rules.isChecked():
+            return
+        self.combo_zone_type.setEnabled(True)
+        self.combo_zone_label.setEnabled(True)
+        if idx == 0:  # INSPECTION
+            self.combo_position_mode.setEnabled(True)
+            self.combo_exclusion_scope.setEnabled(False)
+            self.combo_target_role.setEnabled(False)
+            self.combo_count_operator.setEnabled(False)
+            self.spin_min_count.setEnabled(False)
+        elif idx == 1:  # EXCLUSION
+            self.combo_position_mode.setEnabled(False)
+            self.combo_exclusion_scope.setEnabled(True)
+            self.combo_target_role.setEnabled(False)
+            self.combo_count_operator.setEnabled(False)
+            self.spin_min_count.setEnabled(False)
+        else:  # PRESENCE
+            self.combo_position_mode.setEnabled(False)
+            self.combo_exclusion_scope.setEnabled(False)
+            self.combo_target_role.setEnabled(True)
+            self.combo_count_operator.setEnabled(True)
+            self.spin_min_count.setEnabled(True)
+
     def _update_zone_hint(self, idx: int):
         is_follow = self.chk_follow_label.isChecked()
         anchor_text = f" (🎯 Bám nhãn '{self.combo_anchor_label.currentText().strip()}')" if is_follow else ""
+
+        if not self.grp_zone_rules.isChecked():
+            self.lbl_zone_hint.setStyleSheet("background-color: #f0f9ff; border-left: 3px solid #06b6d4; color: #334155; padding: 6px 8px; font-size: 10pt;")
+            self.lbl_zone_hint.setText(
+                f"👉 <b>✨ Chế Độ Chỉ Highlight{anchor_text}:</b> "
+                "Vùng ROI không phán định NG/OK."
+            )
+            return
 
         if idx == 0:  # INSPECTION
             pos_mode = self.combo_position_mode.currentData() or 'CENTER'
@@ -1223,23 +1798,42 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #10b981; color: #334155; padding: 6px 8px; font-size: 10pt;")
             self.lbl_zone_hint.setText(f"👉 <b>🟢 Vùng Kiểm Tra Lỗi (Inspection){anchor_text}:</b> Đối tượng áp dụng {pos_desc}.")
         elif idx == 1:  # EXCLUSION
-            self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #ef4444; color: #334155; padding: 6px 8px; font-size: 10pt;")
-            self.lbl_zone_hint.setText(f"👉 <b>🔴 Vùng Bỏ Qua Lỗi (Mask){anchor_text}:</b> Bất kỳ đối tượng (object) nào xuất hiện bên trong vùng ROI sẽ bị bỏ qua.")
+            ex_scope = self.combo_exclusion_scope.currentData() or 'INSIDE'
+            if ex_scope == 'OUTSIDE':
+                self.lbl_zone_hint.setStyleSheet("background-color: #faf5ff; border-left: 3px solid #a855f7; color: #334155; padding: 6px 8px; font-size: 10pt;")
+                self.lbl_zone_hint.setText(
+                    f"👉 <b>🟣 Vùng Bỏ Qua Bên Ngoài ROI (Mask Outside){anchor_text}:</b> "
+                    "Bất kỳ đối tượng áp dụng nào xuất hiện <b>BÊN NGOÀI</b> vùng ROI sẽ bị bỏ qua; "
+                    "các đối tượng <b>BÊN TRONG</b> vùng ROI được giữ lại để bảng Parameters / Task phán định bình thường."
+                )
+            else:
+                self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #ef4444; color: #334155; padding: 6px 8px; font-size: 10pt;")
+                self.lbl_zone_hint.setText(
+                    f"👉 <b>🔴 Vùng Bỏ Qua Bên Trong ROI (Mask Inside){anchor_text}:</b> "
+                    "Bất kỳ đối tượng áp dụng nào xuất hiện <b>BÊN TRONG</b> vùng ROI sẽ bị bỏ qua."
+                )
         else:  # PRESENCE
+            lbl_txt = self.combo_zone_label.currentText().strip() or "nhãn áp dụng"
+            t_role = self.combo_target_role.currentData() or 'OK_LABEL'
+            c_op = self.combo_count_operator.currentData() or '<'
+            t_cnt = self.spin_min_count.value()
+            role_label = "Nhãn lỗi (NG)" if t_role == 'NG_LABEL' else "Nhãn đạt (OK)"
+            op_text_map = {
+                '!=': f"khác <b>{t_cnt}</b> (!= {t_cnt})",
+                '>':  f"lớn hơn <b>{t_cnt}</b> (> {t_cnt})",
+                '<':  f"bé hơn <b>{t_cnt}</b> (< {t_cnt})",
+                '>=': f"lớn hơn hoặc bằng <b>{t_cnt}</b> (>= {t_cnt})",
+                '<=': f"bé hơn hoặc bằng <b>{t_cnt}</b> (<= {t_cnt})",
+            }
+            op_desc = op_text_map.get(c_op, f"{c_op} {t_cnt}")
             self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #3b82f6; color: #334155; padding: 6px 8px; font-size: 10pt;")
-            self.lbl_zone_hint.setText(f"👉 <b>🔵 Vùng Hiện Diện Đối Tượng (Presence){anchor_text}:</b> Bắt buộc phải có đối tượng (object) xuất hiện bên trong (≥ số lượng tối thiểu), nếu thiếu sẽ phán định <b>NG</b>.")
+            self.lbl_zone_hint.setText(
+                f"👉 <b>🔵 Vùng Đếm & Hiện Diện (Presence){anchor_text}:</b> "
+                f"[{role_label}] Nếu số lượng <b>'{lbl_txt}'</b> trong vùng ROI {op_desc} ⇒ <b>NG</b>, ngược lại ⇒ <b>OK</b>."
+            )
 
     def _on_zone_type_changed(self, idx: int):
-        if idx == 0:  # INSPECTION
-            self.combo_position_mode.setEnabled(True)
-            self.spin_min_count.setEnabled(False)
-        elif idx == 1:  # EXCLUSION
-            self.combo_position_mode.setEnabled(False)
-            self.spin_min_count.setEnabled(False)
-        else:  # PRESENCE
-            self.combo_position_mode.setEnabled(False)
-            self.spin_min_count.setEnabled(True)
-
+        self._apply_zone_type_control_states(idx)
         self._update_zone_hint(idx)
 
         if not self._updating_form:
@@ -1253,6 +1847,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         if 0 <= idx < len(zones):
             z = zones[idx]
             z['name'] = self.txt_zone_name.text().strip() or f"Vùng {idx+1}"
+            z['rule_enabled'] = self.grp_zone_rules.isChecked()
 
             type_idx = self.combo_zone_type.currentIndex()
             if type_idx == 1:
@@ -1269,12 +1864,21 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 z['target_label'] = lbl_txt
 
             z['position_mode'] = self.combo_position_mode.currentData() or 'CENTER'
-            z['min_count'] = self.spin_min_count.value()
+            z['exclusion_scope'] = self.combo_exclusion_scope.currentData() or 'INSIDE'
+            z['target_role'] = self.combo_target_role.currentData() or 'OK_LABEL'
+            z['count_operator'] = self.combo_count_operator.currentData() or '<'
+            cnt_val = self.spin_min_count.value()
+            z['min_count'] = cnt_val
+            z['target_count'] = cnt_val
 
             z['follow_label_enabled'] = self.chk_follow_label.isChecked()
             z['anchor_label'] = self.combo_anchor_label.currentText().strip()
             z['follow_mode'] = self.combo_follow_mode.currentData() or 'CENTER'
+            z['offset_dx'] = round(float(self.spin_offset_dx.value()), 4)
+            z['offset_dy'] = round(float(self.spin_offset_dy.value()), 4)
 
+            self._update_follow_offset_controls()
+            self._update_zone_hint(type_idx)
             self.canvas.update()
             self._refresh_zones_table()
 
@@ -1287,7 +1891,18 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         if 0 <= self.canvas.selected_idx < len(self.canvas.get_zones()):
             z = self.canvas.get_zones()[self.canvas.selected_idx]
             rect = z['rect']
-            follow_info = f" | 🎯 Bám nhãn: '{z.get('anchor_label')}'" if z.get('follow_label_enabled') else " | 📌 Tọa độ cố định"
+            if z.get('follow_label_enabled') and str(z.get('follow_mode') or '').upper() == 'OFFSET':
+                self._updating_form = True
+                self.spin_offset_dx.setValue(float(z.get('offset_dx', 0.0) or 0.0))
+                self.spin_offset_dy.setValue(float(z.get('offset_dy', 0.0) or 0.0))
+                self._updating_form = False
+                self._update_follow_offset_controls()
+            follow_mode_str = str(z.get('follow_mode') or 'CENTER').upper()
+            if z.get('follow_label_enabled'):
+                off_str = f" (Offset ΔX={float(z.get('offset_dx', 0.0)):+.3f}, ΔY={float(z.get('offset_dy', 0.0)):+.3f})" if follow_mode_str == 'OFFSET' else ""
+                follow_info = f" | 🎯 Bám nhãn: '{z.get('anchor_label')}'{off_str}"
+            else:
+                follow_info = " | 📌 Tọa độ cố định"
             self.lbl_canvas_status.setText(
                 f"🎯 Đang chọn: {z['name']} "
                 f"| Tọa độ: X1={rect[0]:.3f}, Y1={rect[1]:.3f}, X2={rect[2]:.3f}, Y2={rect[3]:.3f} "

@@ -77,6 +77,70 @@ def _is_bbox_matching_zone(
     return (rx1 <= cx <= rx2) and (ry1 <= cy <= ry2)
 
 
+_VALID_COUNT_OPERATORS = ('!=', '>', '<', '>=', '<=')
+
+
+def _evaluate_count_condition(count: int, operator: str, target_count: int) -> bool:
+    """
+    Đánh giá điều kiện số lượng trong vùng PRESENCE.
+    Trả về True nếu THỎA điều kiện báo NG, False nếu đạt OK:
+    - '!=' : count != target_count -> NG (VD: lo_xo_ok, target=2 -> khác 2 là NG, bằng 2 là OK)
+    - '>'  : count >  target_count -> NG (VD: bui_chi, target=2 -> lớn hơn 2 là NG, <= 2 là OK)
+    - '<'  : count <  target_count -> NG (mặc định tương thích ngược vùng PRESENCE cũ)
+    - '>=' : count >= target_count -> NG
+    - '<=' : count <= target_count -> NG
+    """
+    op = str(operator or '<').strip()
+    if op == '!=':
+        return count != target_count
+    if op == '>':
+        return count > target_count
+    if op == '<':
+        return count < target_count
+    if op == '>=':
+        return count >= target_count
+    if op == '<=':
+        return count <= target_count
+    return count < target_count
+
+
+def is_label_managed_by_roi_presence(label: str, tasks_for_model: List[Dict[str, Any]]) -> bool:
+    """
+    Kiểm tra xem một nhãn cụ thể có đang được quản lý số lượng OK/NG bởi vùng ROI PRESENCE hay không.
+    Khi vùng PRESENCE cấu hình quy tắc đếm riêng (ví dụ: nhãn NG 'bui_chi' > 2 mới NG, 1 vẫn OK;
+    hoặc nhãn OK 'lo_xo_ok' != 2 là NG), bảng Parameters toàn ảnh sẽ nhường quyền phán định
+    số lượng nhãn này cho ROI PRESENCE để tránh xung đột kết quả.
+    """
+    lbl_lower = str(label or '').strip().lower()
+    if not lbl_lower or not tasks_for_model:
+        return False
+
+    for t in tasks_for_model:
+        if not t.get('enabled', True):
+            continue
+        if t.get('task_type') != 'ROI_ZONE_INSPECTION' and not t.get('roi_rule'):
+            continue
+        r_rule = t.get('roi_rule') or {}
+        for z in (r_rule.get('zones') or []):
+            if not bool(z.get('rule_enabled', True)):
+                continue
+            if str(z.get('zone_type') or '').upper() != 'PRESENCE':
+                continue
+            tgt = str(z.get('target_label') or 'ALL').strip().lower()
+            if tgt in ('all', '', 'tất cả'):
+                continue
+            if tgt != lbl_lower:
+                continue
+            # Áp dụng khi vùng có cấu hình toán tử / vai trò đối tượng rõ ràng (hoặc vai trò NG_LABEL)
+            if (
+                'count_operator' in z
+                or 'target_role' in z
+                or str(z.get('target_role') or '').upper() == 'NG_LABEL'
+            ):
+                return True
+    return False
+
+
 def resolve_dynamic_zones(
     zones: List[Dict[str, Any]],
     detections: List[Dict[str, Any]],
@@ -91,6 +155,8 @@ def resolve_dynamic_zones(
       Với mỗi detection tìm thấy, tạo một vùng ROI động tương ứng:
       + 'CENTER': Tâm ROI trùng tâm của detection anchor, giữ nguyên chiều rộng/cao đã vẽ.
       + 'BBOX': ROI bao trọn toàn bộ khung Bounding Box của detection anchor.
+      + 'OFFSET': Giữ nguyên kích thước ROI và khoảng cách tương đối (offset_dx, offset_dy)
+        từ tâm detection anchor đến tâm ROI (hỗ trợ ROI vẽ lệch hoặc nằm hẳn ngoài nhãn anchor).
       Nếu không phát hiện thấy nhãn anchor nào:
       Đánh dấu matched_anchor=False để PRESENCE bắt lỗi thiếu anchor,
       còn INSPECTION/EXCLUSION không tạo vùng ảo gây kích hoạt sai.
@@ -137,14 +203,30 @@ def resolve_dynamic_zones(
         zh = abs(orig_rect[3] - orig_rect[1])
 
         for ax1, ay1, ax2, ay2 in matching_anchors:
+            acx = ((ax1 + ax2) / 2.0) / max_w
+            acy = ((ay1 + ay2) / 2.0) / max_h
+
             if follow_mode == 'BBOX':
                 rx1 = min(ax1, ax2) / max_w
                 ry1 = min(ay1, ay2) / max_h
                 rx2 = max(ax1, ax2) / max_w
                 ry2 = max(ay1, ay2) / max_h
+            elif follow_mode == 'OFFSET':
+                try:
+                    offset_dx = float(z.get('offset_dx', 0.0) or 0.0)
+                except (ValueError, TypeError):
+                    offset_dx = 0.0
+                try:
+                    offset_dy = float(z.get('offset_dy', 0.0) or 0.0)
+                except (ValueError, TypeError):
+                    offset_dy = 0.0
+                target_cx = acx + offset_dx
+                target_cy = acy + offset_dy
+                rx1 = max(0.0, min(1.0, target_cx - zw / 2.0))
+                ry1 = max(0.0, min(1.0, target_cy - zh / 2.0))
+                rx2 = max(0.0, min(1.0, target_cx + zw / 2.0))
+                ry2 = max(0.0, min(1.0, target_cy + zh / 2.0))
             else:  # 'CENTER'
-                acx = ((ax1 + ax2) / 2.0) / max_w
-                acy = ((ay1 + ay2) / 2.0) / max_h
                 rx1 = max(0.0, acx - zw / 2.0)
                 ry1 = max(0.0, acy - zh / 2.0)
                 rx2 = min(1.0, acx + zw / 2.0)
@@ -152,6 +234,7 @@ def resolve_dynamic_zones(
 
             dyn_z = dict(z)
             dyn_z['rect'] = [round(rx1, 4), round(ry1, 4), round(rx2, 4), round(ry2, 4)]
+            dyn_z['anchor_center'] = [round(acx, 4), round(acy, 4)]
             dyn_z['is_dynamic'] = True
             dyn_z['matched_anchor'] = True
             resolved.append(dyn_z)
@@ -209,13 +292,25 @@ def apply_roi_spatial_filter(
     # Phân giải các vùng động bám theo nhãn (Follow Label)
     resolved_zones = resolve_dynamic_zones(all_zones, draw_candidates, img_w, img_h)
 
-    exclusion_zones = [
+    exclusion_inside_zones = [
         z for z in resolved_zones
-        if str(z.get('zone_type', '')).upper() == 'EXCLUSION' and z.get('matched_anchor', True)
+        if bool(z.get('rule_enabled', True))
+        and str(z.get('zone_type', '')).upper() == 'EXCLUSION'
+        and str(z.get('exclusion_scope') or 'INSIDE').strip().upper() != 'OUTSIDE'
+        and z.get('matched_anchor', True)
+    ]
+    exclusion_outside_zones = [
+        z for z in resolved_zones
+        if bool(z.get('rule_enabled', True))
+        and str(z.get('zone_type', '')).upper() == 'EXCLUSION'
+        and str(z.get('exclusion_scope') or 'INSIDE').strip().upper() == 'OUTSIDE'
+        and z.get('matched_anchor', True)
     ]
     inspection_zones = [
         z for z in resolved_zones
-        if str(z.get('zone_type', '')).upper() == 'INSPECTION' and z.get('matched_anchor', True)
+        if bool(z.get('rule_enabled', True))
+        and str(z.get('zone_type', '')).upper() == 'INSPECTION'
+        and z.get('matched_anchor', True)
     ]
 
     effective_names = []
@@ -237,9 +332,9 @@ def apply_roi_spatial_filter(
         cx = (bx1 + bx2) / 2.0
         cy = (by1 + by2) / 2.0
 
-        # Bước 1: Kiểm tra xem có rơi vào vùng EXCLUSION (Vùng che / bỏ qua nhiễu) hay không
+        # Bước 1a: Kiểm tra xem có rơi vào vùng EXCLUSION (INSIDE — bỏ qua bên trong ROI) hay không
         is_excluded = False
-        for ez in exclusion_zones:
+        for ez in exclusion_inside_zones:
             rect = ez.get('rect', [0, 0, 1, 1])
             if len(rect) == 4:
                 rx1, ry1, rx2, ry2 = min(rect[0], rect[2]), min(rect[1], rect[3]), max(rect[0], rect[2]), max(rect[1], rect[3])
@@ -251,8 +346,28 @@ def apply_roi_spatial_filter(
 
         if is_excluded:
             d['is_excluded'] = True
-            d['color'] = (255, 140, 0)  # Màu Cam trong hệ RGB (Masked / Bỏ qua nhiễu)
+            d['color'] = (255, 140, 0)  # Màu Cam trong hệ RGB (Masked / Bỏ qua bên trong ROI)
             continue
+
+        # Bước 1b: Kiểm tra EXCLUSION (OUTSIDE — bỏ qua mọi đối tượng nằm BÊN NGOÀI vùng ROI, giữ lại bên trong để đánh giá bình thường)
+        matching_out_ez = [
+            ez for ez in exclusion_outside_zones
+            if str(ez.get('target_label') or 'ALL').strip().lower() in ('all', '', 'tất cả', label_lower)
+        ]
+        if matching_out_ez:
+            is_inside_any_keep_zone = False
+            for ez in matching_out_ez:
+                rect = ez.get('rect', [0, 0, 1, 1])
+                if len(rect) == 4:
+                    rx1, ry1, rx2, ry2 = min(rect[0], rect[2]), min(rect[1], rect[3]), max(rect[0], rect[2]), max(rect[1], rect[3])
+                    if (rx1 <= cx <= rx2) and (ry1 <= cy <= ry2):
+                        is_inside_any_keep_zone = True
+                        break
+            if not is_inside_any_keep_zone:
+                d['is_excluded'] = True
+                d['is_outside_roi'] = True
+                d['color'] = (140, 140, 140)  # Màu Xám trong hệ RGB (Bị bỏ qua do nằm ngoài vùng ROI)
+                continue
 
         # Bước 2: Kiểm tra xem có bị ràng buộc bởi vùng INSPECTION hay không
         matching_iz = [
@@ -394,11 +509,18 @@ def evaluate_roi_zone_tasks(
                 all_resolved_for_dim.extend(resolve_dynamic_zones(z_list, valid_detections, img_w, img_h))
 
         if all_resolved_for_dim:
-            # a. Thu thập các vùng INSPECTION & PRESENCE (khu vực kiểm tra cần giữ sáng rõ)
+            # a. Thu thập các vùng cần giữ sáng rõ bên trong: INSPECTION, PRESENCE, HIGHLIGHT (rule_enabled=False), và EXCLUSION (OUTSIDE)
             bright_boxes = []
             for z in all_resolved_for_dim:
+                rule_en = bool(z.get('rule_enabled', True))
                 z_type = str(z.get('zone_type') or 'INSPECTION').upper()
-                if z_type in ('INSPECTION', 'PRESENCE') and z.get('matched_anchor', True):
+                ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
+                is_keep_bright = (
+                    (not rule_en)
+                    or z_type in ('INSPECTION', 'PRESENCE')
+                    or (z_type == 'EXCLUSION' and ex_scope == 'OUTSIDE')
+                )
+                if is_keep_bright and z.get('matched_anchor', True):
                     rect = z.get('rect', [0, 0, 1, 1])
                     if len(rect) == 4:
                         bx1 = max(0, min(img_w - 1, int(min(rect[0], rect[2]) * img_w)))
@@ -408,17 +530,20 @@ def evaluate_roi_zone_tasks(
                         if bx2 > bx1 and by2 > by1:
                             bright_boxes.append((bx1, by1, bx2, by2))
 
-            # Nếu có ít nhất 1 vùng INSPECTION hoặc PRESENCE -> Làm đen mờ toàn bộ bên ngoài (Spotlight Highlight)
+            # Nếu có ít nhất 1 vùng cần giữ sáng -> Làm đen mờ toàn bộ bên ngoài (Spotlight Highlight)
             if bright_boxes:
                 dimmed_img = cv2.convertScaleAbs(annotated_img, alpha=0.45, beta=0)
                 for bx1, by1, bx2, by2 in bright_boxes:
                     dimmed_img[by1:by2, bx1:bx2] = image_rgb[by1:by2, bx1:bx2]
                 annotated_img = dimmed_img
 
-            # b. Với các vùng EXCLUSION (Vùng Che / Mask): Làm đen mờ BÊN TRONG vùng này
+            # b. Với các vùng EXCLUSION (INSIDE - Vùng Che bên trong): Làm đen mờ BÊN TRONG vùng này
             for z in all_resolved_for_dim:
+                if not bool(z.get('rule_enabled', True)):
+                    continue
                 z_type = str(z.get('zone_type') or '').upper()
-                if z_type == 'EXCLUSION' and z.get('matched_anchor', True):
+                ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
+                if z_type == 'EXCLUSION' and ex_scope != 'OUTSIDE' and z.get('matched_anchor', True):
                     rect = z.get('rect', [0, 0, 1, 1])
                     if len(rect) == 4:
                         ex1 = max(0, min(img_w - 1, int(min(rect[0], rect[2]) * img_w)))
@@ -474,12 +599,15 @@ def evaluate_roi_zone_tasks(
                 'is_excluded': False
             })
 
-        # Bước 2: Áp dụng các vùng EXCLUSION (Vùng che / bỏ qua nhiễu) trước tiên
-        exclusion_zones = [
+        # Bước 2: Áp dụng các vùng EXCLUSION (INSIDE & OUTSIDE) đang bật điều kiện trước tiên
+        exclusion_inside_zones = [
             z for z in resolved_zones
-            if str(z.get('zone_type', '')).upper() == 'EXCLUSION' and z.get('matched_anchor', True)
+            if bool(z.get('rule_enabled', True))
+            and str(z.get('zone_type', '')).upper() == 'EXCLUSION'
+            and str(z.get('exclusion_scope') or 'INSIDE').strip().upper() != 'OUTSIDE'
+            and z.get('matched_anchor', True)
         ]
-        for ez in exclusion_zones:
+        for ez in exclusion_inside_zones:
             rect = ez.get('rect', [0, 0, 1, 1])
             if len(rect) != 4:
                 continue
@@ -492,12 +620,41 @@ def evaluate_roi_zone_tasks(
                     if target_lbl in ('all', '', 'tất cả') or dinfo['name'].lower() == target_lbl:
                         dinfo['is_excluded'] = True
 
-        # Bước 3: Đánh giá từng vùng ROI (INSPECTION, PRESENCE & EXCLUSION)
+        exclusion_outside_zones = [
+            z for z in resolved_zones
+            if bool(z.get('rule_enabled', True))
+            and str(z.get('zone_type', '')).upper() == 'EXCLUSION'
+            and str(z.get('exclusion_scope') or 'INSIDE').strip().upper() == 'OUTSIDE'
+            and z.get('matched_anchor', True)
+        ]
+        if exclusion_outside_zones:
+            for dinfo in det_info_list:
+                if dinfo['is_excluded']:
+                    continue
+                d_lbl = dinfo['name'].lower()
+                matching_out = [
+                    ez for ez in exclusion_outside_zones
+                    if str(ez.get('target_label') or 'ALL').strip().lower() in ('all', '', 'tất cả', d_lbl)
+                ]
+                if matching_out:
+                    in_any = False
+                    for ez in matching_out:
+                        rect = ez.get('rect', [0, 0, 1, 1])
+                        if len(rect) == 4:
+                            rx1, ry1, rx2, ry2 = min(rect[0], rect[2]), min(rect[1], rect[3]), max(rect[0], rect[2]), max(rect[1], rect[3])
+                            if (rx1 <= dinfo['cx'] <= rx2) and (ry1 <= dinfo['cy'] <= ry2):
+                                in_any = True
+                                break
+                    if not in_any:
+                        dinfo['is_excluded'] = True
+
+        # Bước 3: Đánh giá từng vùng ROI (HIGHLIGHT-only, INSPECTION, PRESENCE & EXCLUSION)
         for z in resolved_zones:
             z_id = z.get('id', '')
             z_name_raw = z.get('name') or f"Zone_{z_id}"
             z_name = _to_ascii_hud(z_name_raw) or f"Zone_{z_id}"
-            z_type = str(z.get('zone_type') or 'INSPECTION').upper()
+            rule_enabled = bool(z.get('rule_enabled', True))
+            z_type = str(z.get('zone_type') or 'INSPECTION').upper() if rule_enabled else 'HIGHLIGHT'
             is_follow = bool(z.get('follow_label_enabled', False))
             anchor_lbl = str(z.get('anchor_label') or '')
             anchor_lbl_hud = _to_ascii_hud(anchor_lbl)
@@ -505,23 +662,35 @@ def evaluate_roi_zone_tasks(
 
             # Xử lý trường hợp vùng bám nhãn nhưng không phát hiện thấy nhãn định vị anchor
             if is_follow and not matched_anchor:
-                if z_type == 'PRESENCE':
-                    # Vùng hiện diện bắt buộc phải có anchor: Thiếu anchor -> Báo lỗi NG ngay
-                    violation_msg = f"{z_name}: Anchor '{anchor_lbl_hud}' not found for presence check"
-                    task_violations.append(violation_msg)
+                if rule_enabled and z_type == 'PRESENCE':
+                    target_count_u = int(z.get('target_count', z.get('min_count', 1)))
+                    count_op_u = str(z.get('count_operator') or '<').strip()
+                    target_role_u = str(z.get('target_role') or 'OK_LABEL').strip().upper()
+                    if target_role_u == 'NG_LABEL':
+                        is_viol_u = _evaluate_count_condition(0, count_op_u, target_count_u)
+                    else:
+                        is_viol_u = True
+                    if is_viol_u:
+                        violation_msg = f"{z_name}: Anchor '{anchor_lbl_hud}' not found for presence check"
+                        task_violations.append(violation_msg)
                     zone_statuses.append({
                         'zone_name': z_name,
                         'zone_type': z_type,
+                        'rule_enabled': rule_enabled,
                         'rect': [0, 0, 0, 0],
                         'target_label': str(z.get('target_label') or 'ALL'),
+                        'target_count': target_count_u,
+                        'count_operator': count_op_u,
+                        'target_role': target_role_u,
                         'detected_count': 0,
-                        'is_violated': True
+                        'is_violated': is_viol_u
                     })
                 else:
-                    # Với INSPECTION / EXCLUSION: Không có anchor -> Không kích hoạt vùng kiểm tra ảo
+                    # Với HIGHLIGHT / INSPECTION / EXCLUSION: Không có anchor -> Không kích hoạt vùng ảo / không báo NG
                     zone_statuses.append({
                         'zone_name': z_name,
                         'zone_type': z_type,
+                        'rule_enabled': rule_enabled,
                         'rect': [0, 0, 0, 0],
                         'target_label': str(z.get('target_label') or 'ALL'),
                         'detected_count': 0,
@@ -535,29 +704,37 @@ def evaluate_roi_zone_tasks(
             x1, y1, x2, y2 = rect
             target_lbl = str(z.get('target_label') or 'ALL').strip().lower()
             target_lbl_hud = _to_ascii_hud(z.get('target_label') or 'ALL') or 'ALL'
-            min_count = int(z.get('min_count', 1 if z_type == 'PRESENCE' else 0))
+            target_count = int(z.get('target_count', z.get('min_count', 1 if z_type == 'PRESENCE' else 0)))
+            count_op = str(z.get('count_operator') or '<').strip()
+            if count_op not in _VALID_COUNT_OPERATORS:
+                count_op = '<'
+            target_role = str(z.get('target_role') or 'OK_LABEL').strip().upper()
 
-            # Tìm các detection nằm trong vùng này mà chưa bị loại bởi EXCLUSION
+            # Tìm các detection nằm trong vùng này (bỏ qua nếu chỉ ở chế độ HIGHLIGHT)
             pos_mode = str(z.get('position_mode') or 'CENTER').strip().upper() if z_type == 'INSPECTION' else 'CENTER'
             inside_dets = []
-            rx1, ry1, rx2, ry2 = min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
-            for dinfo in det_info_list:
-                if dinfo['is_excluded'] and z_type != 'EXCLUSION':
-                    continue
-                if _is_bbox_matching_zone(
-                    dinfo['bx1'], dinfo['by1'], dinfo['bx2'], dinfo['by2'],
-                    rx1, ry1, rx2, ry2,
-                    pos_mode
-                ):
-                    if target_lbl in ('all', '', 'tất cả') or dinfo['name'].lower() == target_lbl:
-                        inside_dets.append(dinfo)
+            if rule_enabled:
+                rx1, ry1, rx2, ry2 = min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
+                for dinfo in det_info_list:
+                    if dinfo['is_excluded'] and z_type != 'EXCLUSION':
+                        continue
+                    if _is_bbox_matching_zone(
+                        dinfo['bx1'], dinfo['by1'], dinfo['bx2'], dinfo['by2'],
+                        rx1, ry1, rx2, ry2,
+                        pos_mode
+                    ):
+                        if target_lbl in ('all', '', 'tất cả') or dinfo['name'].lower() == target_lbl:
+                            inside_dets.append(dinfo)
 
             is_zone_violated = False
             violation_msg = ""
             follow_desc = f" (Follow:{anchor_lbl_hud})" if is_follow and anchor_lbl_hud else ""
             pos_desc = f" [{pos_mode}]" if (z_type == 'INSPECTION' and pos_mode != 'CENTER') else ""
 
-            if z_type == 'INSPECTION':
+            if not rule_enabled:
+                # Chế độ chỉ Highlight vùng quan tâm: KHÔNG phán định OK/NG
+                is_zone_violated = False
+            elif z_type == 'INSPECTION':
                 # Vùng bắt lỗi: Nếu có phế phẩm trong vùng này -> Vi phạm
                 if len(inside_dets) > 0:
                     is_zone_violated = True
@@ -566,11 +743,24 @@ def evaluate_roi_zone_tasks(
                     # Đánh dấu vi phạm vào detection gốc
                     for dinfo in inside_dets:
                         dinfo['raw']['is_roi_violation'] = True
+                        orig = dinfo['raw'].get('_orig_candidate')
+                        if isinstance(orig, dict):
+                            orig['color'] = (171, 33, 56)
             elif z_type == 'PRESENCE':
-                # Vùng hiện diện: Bắt buộc phải có linh kiện (>= min_count) -> Nếu thiếu -> Vi phạm
-                if len(inside_dets) < min_count:
-                    is_zone_violated = True
-                    violation_msg = f"{z_name}{follow_desc}: Missing '{target_lbl_hud}' ({len(inside_dets)}/{min_count})"
+                # Đánh giá số lượng theo toán tử chỉ định (!=, >, <, >=, <=) và loại đối tượng (OK_LABEL / NG_LABEL)
+                det_cnt = len(inside_dets)
+                is_zone_violated = _evaluate_count_condition(det_cnt, count_op, target_count)
+                role_tag = "NG-Obj" if target_role == 'NG_LABEL' else "OK-Obj"
+                if is_zone_violated:
+                    violation_msg = (
+                        f"{z_name}{follow_desc}: [{role_tag}] '{target_lbl_hud}' "
+                        f"count={det_cnt} ({count_op} {target_count}) -> NG"
+                    )
+                    for dinfo in inside_dets:
+                        dinfo['raw']['is_roi_violation'] = True
+                        orig = dinfo['raw'].get('_orig_candidate')
+                        if isinstance(orig, dict):
+                            orig['color'] = (171, 33, 56)
             elif z_type == 'EXCLUSION':
                 # Vùng che: Chỉ thống kê số đối tượng được bỏ qua
                 pass
@@ -581,7 +771,11 @@ def evaluate_roi_zone_tasks(
             zone_statuses.append({
                 'zone_name': z_name,
                 'zone_type': z_type,
+                'rule_enabled': rule_enabled,
                 'position_mode': pos_mode,
+                'target_count': target_count,
+                'count_operator': count_op,
+                'target_role': target_role,
                 'rect': rect,
                 'target_label': target_lbl,
                 'detected_count': len(inside_dets),
@@ -597,12 +791,21 @@ def evaluate_roi_zone_tasks(
 
                 follow_tag = f" @{anchor_lbl_hud}" if is_follow and anchor_lbl_hud else ""
 
-                if z_type == 'EXCLUSION':
-                    color = (255, 140, 0)  # Cam trong hệ RGB (Mask/Bỏ qua)
-                    tag_str = f"[MASK{follow_tag}] {z_name}"
+                if not rule_enabled:
+                    color = (0, 210, 255)  # Xanh Cyan nổi bật (RGB: Chỉ Highlight vùng quan tâm)
+                    tag_str = f"[HIGHLIGHT{follow_tag}] {z_name}"
+                elif z_type == 'EXCLUSION':
+                    ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
+                    if ex_scope == 'OUTSIDE':
+                        color = (168, 85, 247)  # Tím nổi bật (RGB: Bỏ qua ngoài ROI, chỉ giữ bên trong)
+                        tag_str = f"[MASK-OUT{follow_tag}] {z_name}"
+                    else:
+                        color = (255, 140, 0)   # Cam trong hệ RGB (Mask/Bỏ qua bên trong ROI)
+                        tag_str = f"[MASK-IN{follow_tag}] {z_name}"
                 elif z_type == 'PRESENCE':
-                    color = (0, 120, 255) if not is_zone_violated else (255, 0, 0)  # Xanh dương / Đỏ nếu thiếu (RGB)
-                    tag_str = f"[PRESENCE{follow_tag}] {z_name} ({len(inside_dets)}/{min_count})"
+                    color = (0, 120, 255) if not is_zone_violated else (255, 0, 0)  # Xanh dương / Đỏ nếu vi phạm (RGB)
+                    role_short = "NG" if target_role == 'NG_LABEL' else "OK"
+                    tag_str = f"[PRESENCE|{role_short}{follow_tag}] {z_name} ({len(inside_dets)} | NG:{count_op}{target_count})"
                 else:
                     color = (255, 0, 0) if is_zone_violated else (0, 200, 0)  # Đỏ nếu có lỗi / Xanh lá nếu sạch (RGB)
                     pos_tag = f"|{pos_mode}" if pos_mode != 'CENTER' else ""
@@ -618,6 +821,7 @@ def evaluate_roi_zone_tasks(
                 )
 
                 # 2. Nếu là vùng bám nhãn: Vẽ thêm biểu tượng tâm ngắm (crosshair target) ở tâm ROI
+                #    và đường nét đứt nối từ tâm nhãn Anchor tới tâm ROI nếu ở chế độ OFFSET
                 if is_follow and anchor_lbl:
                     mcx = (rx1 + rx2) // 2
                     mcy = (ry1 + ry2) // 2
@@ -625,6 +829,13 @@ def evaluate_roi_zone_tasks(
                     cv2.line(annotated_img, (mcx - cross_len, mcy), (mcx + cross_len, mcy), color, max(1, border_thickness - 1), cv2.LINE_AA)
                     cv2.line(annotated_img, (mcx, mcy - cross_len), (mcx, mcy + cross_len), color, max(1, border_thickness - 1), cv2.LINE_AA)
                     cv2.circle(annotated_img, (mcx, mcy), max(4, int(5 * scale)), color, max(1, border_thickness - 1), cv2.LINE_AA)
+                    anchor_c = z.get('anchor_center')
+                    if str(z.get('follow_mode') or '').upper() == 'OFFSET' and isinstance(anchor_c, (list, tuple)) and len(anchor_c) == 2:
+                        ax_px = int(round(float(anchor_c[0]) * img_w))
+                        ay_px = int(round(float(anchor_c[1]) * img_h))
+                        if np.hypot(mcx - ax_px, mcy - ay_px) > 3.0:
+                            _draw_dashed_line(annotated_img, (ax_px, ay_px), (mcx, mcy), (255, 220, 0), max(1, border_thickness - 1), dash_length=8, gap_length=6)
+                            cv2.circle(annotated_img, (ax_px, ay_px), max(4, int(4 * scale)), (255, 220, 0), -1, cv2.LINE_AA)
 
                 # 3. Vẽ nhãn badge tiêu đề vùng ROI với nền mờ sắc nét
                 (tw, th), _ = cv2.getTextSize(tag_str, cv2.FONT_HERSHEY_SIMPLEX, font_scale, font_thick)
@@ -653,15 +864,22 @@ def evaluate_roi_zone_tasks(
             desc_text = f"[{safe_task_name}] " + "; ".join(task_violations)
         else:
             inspect_count = sum(1 for z in zone_statuses if z['zone_type'] == 'INSPECTION')
-            presence_count = sum(1 for z in zone_statuses if z['zone_type'] == 'PRESENCE')
+            presence_zones_ok = [z for z in zone_statuses if z['zone_type'] == 'PRESENCE']
             mask_count = sum(1 for z in zone_statuses if z['zone_type'] == 'EXCLUSION')
+            highlight_count = sum(1 for z in zone_statuses if z['zone_type'] == 'HIGHLIGHT')
             parts = []
             if inspect_count:
                 parts.append(f"{inspect_count} inspect")
-            if presence_count:
-                parts.append(f"{presence_count} presence")
+            if presence_zones_ok:
+                p_details = ", ".join(
+                    f"{z['zone_name']}={z['detected_count']}"
+                    for z in presence_zones_ok
+                )
+                parts.append(f"presence({p_details})")
             if mask_count:
                 parts.append(f"{mask_count} mask")
+            if highlight_count:
+                parts.append(f"{highlight_count} highlight")
             summary = ", ".join(parts) if parts else f"{len(zone_statuses)} zone(s)"
             desc_text = f"[{safe_task_name}] ROI PASS ({summary} OK)"
 

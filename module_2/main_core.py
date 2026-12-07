@@ -16,7 +16,14 @@ from module_6.omron.initial import OmronClient as Omron_Socket_Client
 from datetime import datetime
 from app_logger.app_logger import get_logger as _get_logger, open_log_window
 import subprocess,re
-from module_1.root_path import resource_path, get_mysql_config_path, get_trigger_file_path
+from module_1.root_path import (
+    resource_path,
+    get_mysql_config_path,
+    get_trigger_file_path,
+    protect_mysql_password,
+    unprotect_mysql_password,
+    is_mysql_password_protected,
+)
 from module_1.table_db import _ADMIN_TABLES_SQL,TABLES_SQL_ITEM_CODE_SAVE,TABLES_SQL_DATA_IP_ADDRESS,TABLES_SQL_DATA_AUTO_LOGIN
 from module_2.plc_alert_ui import PLCWatchdogSignals, PLCAlertOverlay, PLCSuccessBanner
 from module_2.plc_watchdog import PLCWatchdogThread
@@ -334,7 +341,7 @@ class core:
 
         def _parse_file(path):
             if not os.path.exists(path) or os.path.getsize(path) == 0:
-                return None
+                return None, False
             for enc in ('utf-8', 'utf-8-sig', 'cp1252', 'latin-1'):
                 try:
                     cfg = {}
@@ -344,20 +351,42 @@ class core:
                                 key, value = line.strip().split('=', 1)
                                 cfg[key.strip()] = value.strip()
                     if 'host' in cfg and 'user' in cfg:
-                        return cfg
+                        raw_pw = cfg.get('password', '')
+                        needs_encrypt = bool(raw_pw) and not is_mysql_password_protected(raw_pw)
+                        cfg['password'] = unprotect_mysql_password(raw_pw)
+                        return cfg, needs_encrypt
                 except Exception:
                     continue
-            return None
+            return None, False
+
+        def _maybe_migrate_encrypted(cfg_dict, target_path, needs_encrypt):
+            if not needs_encrypt:
+                return
+            try:
+                writable_path = get_mysql_config_path(for_writing=True)
+                if os.path.abspath(target_path) == os.path.abspath(writable_path):
+                    if self is not None and hasattr(self, 'write_mysql_config'):
+                        self.write_mysql_config(
+                            host=cfg_dict.get('host', '127.0.0.1'),
+                            user=cfg_dict.get('user', 'root'),
+                            password=cfg_dict.get('password', ''),
+                            port=cfg_dict.get('port', 3306),
+                            database=cfg_dict.get('database', 'DATA_AUTO_LOGIN'),
+                            filepath=writable_path,
+                        )
+            except Exception:
+                pass
 
         try:
-            config = _parse_file(filepath)
+            config, needs_encrypt = _parse_file(filepath)
             if config is not None:
+                _maybe_migrate_encrypted(config, filepath, needs_encrypt)
                 return config
 
             bak_path = filepath + '.bak'
             if os.path.exists(bak_path):
                 _log.warning("File cấu hình %s không hợp lệ. Đang tự động khôi phục từ backup %s", filepath, bak_path)
-                config_bak = _parse_file(bak_path)
+                config_bak, bak_needs_encrypt = _parse_file(bak_path)
                 if config_bak is not None:
                     try:
                         import shutil
@@ -365,6 +394,7 @@ class core:
                         _log.info("Khôi phục thành công file %s từ %s", filepath, bak_path)
                     except Exception as copy_err:
                         _log.debug("Lỗi copy file .bak sang .log: %s", copy_err)
+                    _maybe_migrate_encrypted(config_bak, filepath, bak_needs_encrypt)
                     return config_bak
 
         except FileNotFoundError:
@@ -380,11 +410,13 @@ class core:
             filepath = get_mysql_config_path()
         _log.info("[connect_mysql_from_log] Reading config from %s", filepath)
         config = self.read_mysql_config(filepath)
+        has_saved_config = bool(config)
         if not config:
             fallback_path = resource_path("module_2/mysql_config.log")
             if fallback_path != filepath:
                 _log.info("[connect_mysql_from_log] Trying fallback config from %s", fallback_path)
                 config = self.read_mysql_config(fallback_path)
+                has_saved_config = bool(config)
             if not config:
                 _log.warning("[connect_mysql_from_log] No config found, using safe local defaults")
                 config = {'host': '127.0.0.1', 'user': 'root', 'password': '', 'port': 3306}
@@ -486,8 +518,9 @@ class core:
 
             _log.warning('[connect_mysql_from_log] Attempt %d/%d failed: %s', attempt, retries, last_err)
 
-            if attempt in (2, 4, 10):
-                _log.info("[connect_mysql_from_log] Kích hoạt tự động đăng nhập cứu hộ (fallback pass 123456789)...")
+            fallback_attempts = (1, 2, 4, 10) if not has_saved_config else (2, 4, 10)
+            if attempt in fallback_attempts:
+                _log.info("[connect_mysql_from_log] Kích hoạt tự động đăng nhập cứu hộ...")
                 fallback_conn = self.auto_login_fallback()
                 if fallback_conn and fallback_conn.is_connected():
                     if progress_dialog is not None:
@@ -527,7 +560,7 @@ class core:
         passwords = ['123456789', '', 'root']
         ports = [3306]
 
-        _log.info("[auto_login_fallback] Bắt đầu tự động quét kết nối MySQL cứu hộ (hardcode pass 123456789)...")
+        _log.info("[auto_login_fallback] Bắt đầu tự động quét kết nối MySQL cứu hộ...")
 
         for h in hosts:
             for p in passwords:
@@ -597,10 +630,11 @@ class core:
             tmp_path = filepath + '.tmp'
             bak_path = filepath + '.bak'
 
+            safe_password = protect_mysql_password(password)
             with open(tmp_path, 'w', encoding='utf-8') as f:
                 f.write(f"host={host}\n")
                 f.write(f"user={user}\n")
-                f.write(f"password={password}\n")
+                f.write(f"password={safe_password}\n")
                 f.write(f"port={port}\n")
                 f.write(f"database={database}\n")
                 f.flush()

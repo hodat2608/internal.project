@@ -3,7 +3,7 @@ from PyInstaller.utils.hooks import collect_data_files
 from PyInstaller.utils.hooks import collect_all
 from PyInstaller.utils.hooks import copy_metadata
 
-datas = [('module_1/*.ui', 'module_1/'), ('module_2/*.ui', 'module_2/'), ('module_2/*.txt', 'module_2/'), ('module_2/*.log', 'module_2/'), ('module_3/*.ui', 'module_3/'), ('module_3/*.pt', 'module_3/'), ('module_3/assert', 'module_3/assert/'), ('module_4/hik_vision/core/*.ui', 'module_4/hik_vision/core/'), ('module_4/hik_vision/MVS/Runtime', 'module_4/hik_vision/MVS/Runtime/'), ('module_5/*.ui', 'module_5/'), ('Administrator/*.json', 'Administrator/'), ('Administrator/database/*.ui', 'Administrator/database/'), ('_source/training/*.ui', '_source/training/'), ('_source/v5/hubconf.py', '_source/v5/'), ('_source/v5/models', '_source/v5/models/'), ('_source/v5/utils', '_source/v5/utils/'), ('_source/v5/data', '_source/v5/data/'), ('workspace_weights', 'workspace_weights/')]
+datas = [('module_2/*.txt', 'module_2/'), ('module_3/*.pt', 'module_3/'), ('module_3/assert', 'module_3/assert/'), ('module_4/hik_vision/MVS/Runtime', 'module_4/hik_vision/MVS/Runtime/'), ('Administrator/*.json', 'Administrator/'), ('_source/v5/hubconf.py', '_source/v5/'), ('_source/v5/models', '_source/v5/models/'), ('_source/v5/utils', '_source/v5/utils/'), ('_source/v5/data', '_source/v5/data/'), ('workspace_weights', 'workspace_weights/')]
 binaries = []
 hiddenimports = []
 datas += collect_data_files('ultralytics')

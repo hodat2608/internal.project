@@ -2305,3 +2305,35 @@ btn_row_del_setStyleSheet = """
                     border-color: #ef4444;
                 }
             """
+
+
+task_will_be_soon = """
+            QFrame#card {
+                background-color: #FFFFFF;
+                border-radius: 16px;
+            }
+            QLabel#icon {
+                background-color: #EAF2FF;
+                border-radius: 36px;
+                font-size: 34px;
+            }
+            QLabel#title {
+                color: #1F2937;
+                font-size: 20px;
+                font-weight: 700;
+            }
+            QLabel#message {
+                color: #6B7280;
+                font-size: 13px;
+            }
+            QPushButton#okBtn {
+                background-color: #2563EB;
+                color: white;
+                border: none;
+                border-radius: 10px;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            QPushButton#okBtn:hover   { background-color: #1D4ED8; }
+            QPushButton#okBtn:pressed { background-color: #1E40AF; }
+        """

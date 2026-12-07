@@ -3943,7 +3943,7 @@ class CameraTabManager:
         if hasattr(ui_child, 'pushButton_add_tasks'):
             ui_child.pushButton_add_tasks.clicked.connect(lambda _: processor.open_task_workspace())
         if hasattr(ui_child, 'pushButton_data_calculator'):
-            ui_child.pushButton_data_calculator.clicked.connect(lambda _: processor.open_task_workspace())
+            ui_child.pushButton_data_calculator.clicked.connect(lambda _: processor.dialog_task_will_be_update_soon())
         if hasattr(ui_child, 'pushButton_config_history'):
             try:
                 ui_child.pushButton_config_history.clicked.disconnect()

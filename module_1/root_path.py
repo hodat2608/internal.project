@@ -52,6 +52,168 @@ def get_mysql_config_path(for_writing=False):
     return config_file
 
 
+_MYSQL_CFG_DPAPI_PREFIX = "ENC:DPAPI:"
+_MYSQL_CFG_V1_PREFIX = "ENC:V1:"
+_MYSQL_CFG_ENTROPY = b"MBC_Vision_Inspector::MySQLCfg::v1"
+_MYSQL_CFG_V1_KEY = b"MBC_Vision_Inspector::MySQLCfg::Key::2026"
+
+
+def is_mysql_password_protected(stored_value) -> bool:
+    if not isinstance(stored_value, str):
+        return False
+    return stored_value.startswith(_MYSQL_CFG_DPAPI_PREFIX) or stored_value.startswith(_MYSQL_CFG_V1_PREFIX)
+
+
+def _v1_keystream(nonce: bytes, length: int) -> bytes:
+    import hashlib
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        block = hashlib.sha256(_MYSQL_CFG_V1_KEY + nonce + counter.to_bytes(4, "big")).digest()
+        out.extend(block)
+        counter += 1
+    return bytes(out[:length])
+
+
+def _dpapi_protect(raw_bytes: bytes) -> bytes:
+    import ctypes
+    from ctypes import wintypes
+
+    class DATA_BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    crypt32 = ctypes.windll.crypt32
+    kernel32 = ctypes.windll.kernel32
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
+    in_buf = ctypes.create_string_buffer(raw_bytes, len(raw_bytes))
+    ent_buf = ctypes.create_string_buffer(_MYSQL_CFG_ENTROPY, len(_MYSQL_CFG_ENTROPY))
+    blob_in = DATA_BLOB(len(raw_bytes), in_buf)
+    blob_ent = DATA_BLOB(len(_MYSQL_CFG_ENTROPY), ent_buf)
+    blob_out = DATA_BLOB()
+
+    # CRYPTPROTECT_UI_FORBIDDEN (0x01) | CRYPTPROTECT_LOCAL_MACHINE (0x04)
+    flags = 0x01 | 0x04
+    ok = crypt32.CryptProtectData(
+        ctypes.byref(blob_in),
+        "MBC_MySQL_CFG",
+        ctypes.byref(blob_ent),
+        None,
+        None,
+        flags,
+        ctypes.byref(blob_out),
+    )
+    if not ok:
+        raise OSError("CryptProtectData failed")
+    try:
+        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    finally:
+        kernel32.LocalFree(blob_out.pbData)
+
+
+def _dpapi_unprotect(enc_bytes: bytes) -> bytes:
+    import ctypes
+    from ctypes import wintypes
+
+    class DATA_BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    crypt32 = ctypes.windll.crypt32
+    kernel32 = ctypes.windll.kernel32
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
+    in_buf = ctypes.create_string_buffer(enc_bytes, len(enc_bytes))
+    ent_buf = ctypes.create_string_buffer(_MYSQL_CFG_ENTROPY, len(_MYSQL_CFG_ENTROPY))
+    blob_in = DATA_BLOB(len(enc_bytes), in_buf)
+    blob_ent = DATA_BLOB(len(_MYSQL_CFG_ENTROPY), ent_buf)
+    blob_out = DATA_BLOB()
+
+    flags = 0x01  # CRYPTPROTECT_UI_FORBIDDEN
+    ok = crypt32.CryptUnprotectData(
+        ctypes.byref(blob_in),
+        None,
+        ctypes.byref(blob_ent),
+        None,
+        None,
+        flags,
+        ctypes.byref(blob_out),
+    )
+    if not ok:
+        raise OSError("CryptUnprotectData failed")
+    try:
+        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    finally:
+        kernel32.LocalFree(blob_out.pbData)
+
+
+def protect_mysql_password(plain_password, portable: bool = False) -> str:
+    """
+    Mã hóa mật khẩu MySQL trước khi ghi xuống mysql_config.log:
+    - Mặc định trên Windows: dùng Windows DPAPI (ENC:DPAPI:...), chỉ giải mã được trên chính máy đó.
+    - Dự phòng / portable=True: dùng mã hóa dòng SHA-256 + HMAC-SHA256 (ENC:V1:...).
+    """
+    import base64
+    import hashlib
+    import hmac
+
+    plain = "" if plain_password is None else str(plain_password)
+    if is_mysql_password_protected(plain):
+        return plain
+
+    raw = plain.encode("utf-8")
+    if not portable and os.name == "nt":
+        try:
+            enc = _dpapi_protect(raw)
+            return _MYSQL_CFG_DPAPI_PREFIX + base64.b64encode(enc).decode("ascii")
+        except Exception:
+            pass
+
+    nonce = os.urandom(16)
+    ks = _v1_keystream(nonce, len(raw))
+    ct = bytes(a ^ b for a, b in zip(raw, ks))
+    tag = hmac.new(_MYSQL_CFG_V1_KEY, nonce + ct, hashlib.sha256).digest()[:16]
+    return _MYSQL_CFG_V1_PREFIX + base64.b64encode(nonce + tag + ct).decode("ascii")
+
+
+def unprotect_mysql_password(stored_value) -> str:
+    """
+    Giải mã mật khẩu MySQL đọc từ mysql_config.log.
+    Tương thích ngược 100%: nếu giá trị là plain-text cũ chưa mã hóa thì trả nguyên bản.
+    """
+    import base64
+    import hashlib
+    import hmac
+
+    if stored_value is None:
+        return ""
+    val = str(stored_value)
+
+    if val.startswith(_MYSQL_CFG_DPAPI_PREFIX):
+        try:
+            enc = base64.b64decode(val[len(_MYSQL_CFG_DPAPI_PREFIX):].encode("ascii"))
+            return _dpapi_unprotect(enc).decode("utf-8")
+        except Exception:
+            return ""
+
+    if val.startswith(_MYSQL_CFG_V1_PREFIX):
+        try:
+            blob = base64.b64decode(val[len(_MYSQL_CFG_V1_PREFIX):].encode("ascii"))
+            if len(blob) < 32:
+                return ""
+            nonce, tag, ct = blob[:16], blob[16:32], blob[32:]
+            expected = hmac.new(_MYSQL_CFG_V1_KEY, nonce + ct, hashlib.sha256).digest()[:16]
+            if not hmac.compare_digest(tag, expected):
+                return ""
+            ks = _v1_keystream(nonce, len(ct))
+            return bytes(a ^ b for a, b in zip(ct, ks)).decode("utf-8")
+        except Exception:
+            return ""
+
+    return val
+
+
 _TRIGGER_SYNCED = False
 
 

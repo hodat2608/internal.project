@@ -17,7 +17,7 @@ from app_logger.app_logger import get_logger as _get_logger
 from collections import Counter
 from module_3.multishot_aggregation_engine import is_label_managed_by_multishot
 from module_3.multishot_aggregation_engine import evaluate_multishot_tasks
-from module_3.roi_zone_engine import evaluate_roi_zone_tasks, apply_roi_spatial_filter
+from module_3.roi_zone_engine import evaluate_roi_zone_tasks, apply_roi_spatial_filter, is_label_managed_by_roi_presence
 _log = _get_logger('source.v8')
 
 
@@ -89,9 +89,24 @@ class v8s(v5s):
         imgsz = int(pyuic.comboBox_imgsz.currentText())
         conf_thr_global = int(pyuic.spinBox_confidenc_score.value()) / 100
 
+        # ==============================================================================
+        # [FIX MÀU RGB -> BGR CHO ULTRALYTICS YOLOv8]
+        # - Toàn bộ pipeline đầu vào (Camera Hikvision RGB8_Packed, handle_auto_logging_process_image,
+        #   tab_detect_single, auto_logging_process) đều truyền mảng `image` ở hệ màu RGB
+        #   để phục vụ vẽ box (draw_detections) và hiển thị QImage.Format_RGB888.
+        # - Khác với YOLOv5 (nhận np.ndarray dạng RGB), Ultralytics YOLOv8 quy ước mọi
+        #   np.ndarray đầu vào đều ở dạng BGR (chuẩn OpenCV) và bên trong BasePredictor.preprocess()
+        #   sẽ tự gọi `im.flip(1)` để đảo BGR -> RGB trước khi đưa vào mạng neural.
+        # - Nếu truyền thẳng `image` (RGB), mạng neural sẽ nhận nhầm ảnh bị đảo thành BGR
+        #   (kênh R <-> B bị tráo nhau), gây nhận diện sai nhãn so với yolo_studio.py (vốn truyền PIL.Image).
+        # - Do đó: chuyển bản sao `image_bgr` sang BGR chỉ để đưa vào `model_loader(...)`,
+        #   còn biến `image` gốc vẫn giữ nguyên RGB để vẽ kết quả & hiển thị UI phía sau.
+        # ==============================================================================
+        image_bgr = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+
         with torch.inference_mode():
             results = model_loader(
-                image,
+                image_bgr,
                 imgsz=imgsz,
                 conf=conf_thr_global,
                 device=self.device,
@@ -192,6 +207,12 @@ class v8s(v5s):
             if is_label_managed_by_multishot(label, tasks_for_model):
                 if not is_ok_rule and not is_ng_rule:
                     continue
+
+            # Nếu nhãn này đang được quản lý điều kiện số lượng bởi vùng ROI PRESENCE
+            # (VD: bui_chi > 2 -> NG, 1 -> OK; hoặc lo_xo_ok != 2 -> NG, 2 -> OK),
+            # nhường quyền phán định OK/NG của nhãn này cho ROI PRESENCE để không bị xung đột với bảng Parameters.
+            if is_label_managed_by_roi_presence(label, tasks_for_model):
+                continue
 
             detected_count = name_counts.get(label, 0)
             reg            = str(cfg.get('register') or '').strip()

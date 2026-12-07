@@ -30,6 +30,25 @@ def _to_ascii_hud(text: Any) -> str:
     return unicodedata.normalize('NFKD', s).encode('ascii', 'ignore').decode('ascii').strip()
 
 
+def _draw_dashed_line_cv(img, pt1, pt2, color, thickness: int = 1, dash_len: int = 8, gap_len: int = 6):
+    """Vẽ đường nét đứt mảnh khử răng cưa nối từ pt1 đến pt2 trên ảnh OpenCV."""
+    x1, y1 = int(pt1[0]), int(pt1[1])
+    x2, y2 = int(pt2[0]), int(pt2[1])
+    dist = float(np.hypot(x2 - x1, y2 - y1))
+    if dist < 1.0:
+        return
+    dx = (x2 - x1) / dist
+    dy = (y2 - y1) / dist
+    step = max(2, dash_len + gap_len)
+    curr = 0.0
+    while curr < dist:
+        end_d = min(dist, curr + dash_len)
+        p_start = (int(round(x1 + curr * dx)), int(round(y1 + curr * dy)))
+        p_end = (int(round(x1 + end_d * dx)), int(round(y1 + end_d * dy)))
+        cv2.line(img, p_start, p_end, color, thickness, cv2.LINE_AA)
+        curr += step
+
+
 def format_rule_hud_desc(r: Dict[str, Any]) -> str:
     """
     Định dạng chuỗi mô tả kết quả đo chi tiết cho 1 rule trong Task Rule Calculator
@@ -595,21 +614,21 @@ def evaluate_task_calculator(
                         cv2.rectangle(result_img, (x1, y1), (x2, y2), (0, 255, 0), 1, cv2.LINE_AA)
                         cv2.putText(result_img, f"{lbl_1} (OK)", (x1, max(y1 - 4, 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0), 1, cv2.LINE_AA)
 
-                    # 3. Vẽ các Box A vi phạm (Đỏ đậm + đường nối cảnh báo)
+                    # 3. Vẽ các Box A vi phạm (Đỏ đậm RGB + đường nối cảnh báo)
                     for b1, res in violating_boxes:
                         x1, y1, x2, y2 = int(b1['xmin']), int(b1['ymin']), int(b1['xmax']), int(b1['ymax'])
-                        cv2.rectangle(result_img, (x1, y1), (x2, y2), (0, 0, 255), 3, cv2.LINE_AA)
-                        cv2.putText(result_img, f"NG: {lbl_1} ({operator})", (x1, max(y1 - 6, 15)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2, cv2.LINE_AA)
+                        cv2.rectangle(result_img, (x1, y1), (x2, y2), (255, 35, 50), 3, cv2.LINE_AA)
+                        cv2.putText(result_img, f"NG: {lbl_1} ({operator})", (x1, max(y1 - 6, 18)), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 35, 50), 2, cv2.LINE_AA)
                         # Đường gióng cảnh báo về trung tâm container
                         cx_1 = (x1 + x2) // 2
                         cy_1 = (y1 + y2) // 2
                         cx_2 = (bx1 + bx2) // 2
                         cy_2 = (by1 + by2) // 2
-                        cv2.line(result_img, (cx_1, cy_1), (cx_2, cy_2), (0, 0, 255), 1, cv2.LINE_AA)
+                        cv2.line(result_img, (cx_1, cy_1), (cx_2, cy_2), (255, 220, 0), 3, cv2.LINE_AA)
 
                     # Banner tóm tắt rule
                     summary_text = f"Rule[{rule.get('rule_name') or task_name}]: {len(violating_boxes)}/{len(cand_1)} violations ({'OK' if rule_pass else 'NG'})"
-                    cv2.putText(result_img, summary_text, (bx1, min(by2 + 20, result_img.shape[0] - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255) if not rule_pass else (0, 255, 0), 2, cv2.LINE_AA)
+                    cv2.putText(result_img, summary_text, (bx1, min(by2 + 24, result_img.shape[0] - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 35, 50) if not rule_pass else (0, 230, 60), 2, cv2.LINE_AA)
                 continue
 
             # ─────────────────────────────────────────────────────────────────
@@ -761,19 +780,31 @@ def evaluate_task_calculator(
                 'is_spatial': res.get('is_spatial', False)
             })
 
-            # Vẽ Overlay 1 vs 1 Lên Ảnh
+            # Vẽ Overlay 1 vs 1 Lên Ảnh (hệ màu RGB: OK = Xanh lá Green, NG = Đỏ Red, gióng = Xám mờ mảnh, cạnh huyền = Nét đứt vàng mảnh)
             if result_img is not None and draw_overlay and box_1 is not None:
-                draw_color = (0, 0, 255) if not rule_pass else (0, 255, 0)
-                
+                img_h_ov, img_w_ov = result_img.shape[:2]
+                ov_scale = max(0.75, min(1.8, max(img_w_ov, img_h_ov) / 1280.0))
+                main_thick = max(3, int(round(3.0 * ov_scale)))
+                guide_thick = 1
+                dash_thick = max(1, int(round(1.3 * ov_scale)))
+                tick_len = max(8, int(round(9.0 * ov_scale)))
+                dot_radius = max(6, int(round(6.0 * ov_scale)))
+                ov_font_scale = max(0.70, min(1.30, 0.72 * ov_scale))
+                ov_font_thick = max(2, int(round(2.0 * ov_scale)))
+
+                draw_color = (255, 35, 50) if not rule_pass else (0, 230, 60)   # RGB: Đỏ khi NG / Xanh lá (Green) khi OK
+                guide_color = (160, 160, 160)                                   # RGB: Xám mờ mảnh cho đường gióng vuông góc
+                hyp_color = (255, 220, 0)                                       # RGB: Vàng tươi mảnh nét đứt cho cạnh huyền nối 2 điểm
+
                 if res.get('is_spatial') and box_2 is not None:
                     # Toán tử không gian INSIDE / OUTSIDE / OVERLAP
                     bx1, by1, bx2, by2 = int(box_1['xmin']), int(box_1['ymin']), int(box_1['xmax']), int(box_1['ymax'])
-                    cv2.rectangle(result_img, (bx1, by1), (bx2, by2), draw_color, 2, cv2.LINE_AA)
-                    cv2.putText(result_img, f"{lbl_1} ({operator}: {'OK' if rule_pass else 'NG'})", (bx1, max(by1 - 4, 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, draw_color, 1, cv2.LINE_AA)
+                    cv2.rectangle(result_img, (bx1, by1), (bx2, by2), draw_color, main_thick, cv2.LINE_AA)
+                    cv2.putText(result_img, f"{lbl_1} ({operator}: {'OK' if rule_pass else 'NG'})", (bx1, max(by1 - 6, 20)), cv2.FONT_HERSHEY_SIMPLEX, ov_font_scale, draw_color, ov_font_thick, cv2.LINE_AA)
 
                     rx1, ry1, rx2, ry2 = int(box_2['xmin']), int(box_2['ymin']), int(box_2['xmax']), int(box_2['ymax'])
-                    cv2.rectangle(result_img, (rx1, ry1), (rx2, ry2), (255, 165, 0), 1, cv2.LINE_AA)
-                    cv2.putText(result_img, f"{lbl_2}", (rx1, max(ry1 - 4, 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 165, 0), 1, cv2.LINE_AA)
+                    cv2.rectangle(result_img, (rx1, ry1), (rx2, ry2), (255, 165, 0), 2, cv2.LINE_AA)
+                    cv2.putText(result_img, f"{lbl_2}", (rx1, max(ry1 - 6, 20)), cv2.FONT_HERSHEY_SIMPLEX, max(0.55, ov_font_scale * 0.85), (255, 165, 0), ov_font_thick, cv2.LINE_AA)
                 elif box_2 is not None:
                     # Đo khoảng cách / tọa độ giữa 2 điểm
                     pt1 = res.get('pt1') or get_param_point(box_1, param_1)
@@ -786,46 +817,51 @@ def evaluate_task_calculator(
                             comp_op = operator.replace('DIST_X_', '')
                             delta_str = f"DistX[{lbl_1}.{param_1}-{lbl_2}.{param_2}]: {dist_v:.1f}px {comp_op} {thresh:.1f}px ({'OK' if rule_pass else 'NG'})"
                             y_line = int(pt1[1])
-                            cv2.line(result_img, (pt1[0], y_line), (pt2[0], y_line), draw_color, 2, cv2.LINE_AA)
-                            cv2.line(result_img, (pt1[0], y_line - 6), (pt1[0], y_line + 6), draw_color, 2, cv2.LINE_AA)
-                            cv2.line(result_img, (pt2[0], y_line - 6), (pt2[0], y_line + 6), draw_color, 2, cv2.LINE_AA)
                             if abs(pt2[1] - y_line) > 2:
-                                cv2.line(result_img, (pt2[0], y_line), pt2, (160, 160, 160), 1, cv2.LINE_AA)
+                                cv2.line(result_img, (pt2[0], y_line), pt2, guide_color, guide_thick, cv2.LINE_AA)
+                            # Nét đứt màu vàng mảnh nối cạnh huyền giữa 2 điểm (đè lên đường xám nếu trùng trục)
+                            _draw_dashed_line_cv(result_img, pt1, pt2, hyp_color, thickness=dash_thick, dash_len=8, gap_len=6)
+                            cv2.line(result_img, (pt1[0], y_line), (pt2[0], y_line), draw_color, main_thick, cv2.LINE_AA)
+                            cv2.line(result_img, (pt1[0], y_line - tick_len), (pt1[0], y_line + tick_len), draw_color, main_thick, cv2.LINE_AA)
+                            cv2.line(result_img, (pt2[0], y_line - tick_len), (pt2[0], y_line + tick_len), draw_color, main_thick, cv2.LINE_AA)
                             mid_x = (pt1[0] + pt2[0]) // 2
                             mid_y = y_line
                         elif operator.startswith('DIST_Y_'):
                             comp_op = operator.replace('DIST_Y_', '')
                             delta_str = f"DistY[{lbl_1}.{param_1}-{lbl_2}.{param_2}]: {dist_v:.1f}px {comp_op} {thresh:.1f}px ({'OK' if rule_pass else 'NG'})"
                             x_line = int(pt1[0])
-                            cv2.line(result_img, (x_line, pt1[1]), (x_line, pt2[1]), draw_color, 2, cv2.LINE_AA)
-                            cv2.line(result_img, (x_line - 6, pt1[1]), (x_line + 6, pt1[1]), draw_color, 2, cv2.LINE_AA)
-                            cv2.line(result_img, (x_line - 6, pt2[1]), (x_line + 6, pt2[1]), draw_color, 2, cv2.LINE_AA)
                             if abs(pt2[0] - x_line) > 2:
-                                cv2.line(result_img, (x_line, pt2[1]), pt2, (160, 160, 160), 1, cv2.LINE_AA)
+                                cv2.line(result_img, (x_line, pt2[1]), pt2, guide_color, guide_thick, cv2.LINE_AA)
+                            # Nét đứt màu vàng mảnh nối cạnh huyền giữa 2 điểm (đè lên đường xám nếu trùng trục)
+                            _draw_dashed_line_cv(result_img, pt1, pt2, hyp_color, thickness=dash_thick, dash_len=8, gap_len=6)
+                            cv2.line(result_img, (x_line, pt1[1]), (x_line, pt2[1]), draw_color, main_thick, cv2.LINE_AA)
+                            cv2.line(result_img, (x_line - tick_len, pt1[1]), (x_line + tick_len, pt1[1]), draw_color, main_thick, cv2.LINE_AA)
+                            cv2.line(result_img, (x_line - tick_len, pt2[1]), (x_line + tick_len, pt2[1]), draw_color, main_thick, cv2.LINE_AA)
                             mid_x = x_line
                             mid_y = (pt1[1] + pt2[1]) // 2
                         else:
                             comp_op = operator.replace('DIST_', '')
                             delta_str = f"Dist[{lbl_1}.{param_1}-{lbl_2}.{param_2}]: {dist_v:.1f}px {comp_op} {thresh:.1f}px ({'OK' if rule_pass else 'NG'})"
-                            cv2.line(result_img, pt1, pt2, draw_color, 2, cv2.LINE_AA)
+                            cv2.line(result_img, pt1, pt2, draw_color, main_thick, cv2.LINE_AA)
                             mid_x = (pt1[0] + pt2[0]) // 2
                             mid_y = (pt1[1] + pt2[1]) // 2
-                        cv2.circle(result_img, pt1, 5, draw_color, -1, cv2.LINE_AA)
-                        cv2.circle(result_img, pt2, 5, draw_color, -1, cv2.LINE_AA)
+                        cv2.circle(result_img, pt1, dot_radius, draw_color, -1, cv2.LINE_AA)
+                        cv2.circle(result_img, pt2, dot_radius, draw_color, -1, cv2.LINE_AA)
                     else:
-                        cv2.line(result_img, pt1, pt2, draw_color, 2, cv2.LINE_AA)
-                        cv2.circle(result_img, pt1, 5, draw_color, -1, cv2.LINE_AA)
-                        cv2.circle(result_img, pt2, 5, draw_color, -1, cv2.LINE_AA)
+                        cv2.line(result_img, pt1, pt2, draw_color, main_thick, cv2.LINE_AA)
+                        cv2.circle(result_img, pt1, dot_radius, draw_color, -1, cv2.LINE_AA)
+                        cv2.circle(result_img, pt2, dot_radius, draw_color, -1, cv2.LINE_AA)
                         mid_x = (pt1[0] + pt2[0]) // 2
                         mid_y = (pt1[1] + pt2[1]) // 2
                         delta_str = f"Task[{task_name}] {delta:+.1f}px ({'OK' if rule_pass else 'NG'})"
                     delta_str = _to_ascii_hud(delta_str)
-                    img_h_ov, img_w_ov = result_img.shape[:2]
-                    (tw, th), _ = cv2.getTextSize(delta_str, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
-                    tx = max(4, min(mid_x, img_w_ov - tw - 6))
-                    ty = max(th + 6, min(mid_y, img_h_ov - 4))
-                    cv2.rectangle(result_img, (tx - 2, ty - th - 4), (tx + tw + 2, ty + 2), (20, 20, 30), -1)
-                    cv2.putText(result_img, delta_str, (tx, ty - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.45, draw_color, 1, cv2.LINE_AA)
+                    (tw, th), baseline = cv2.getTextSize(delta_str, cv2.FONT_HERSHEY_SIMPLEX, ov_font_scale, ov_font_thick)
+                    pad_x = 6
+                    pad_y = 6
+                    tx = max(pad_x + 2, min(mid_x, img_w_ov - tw - pad_x - 4))
+                    ty = max(th + pad_y + 4, min(mid_y, img_h_ov - baseline - pad_y - 2))
+                    cv2.rectangle(result_img, (tx - pad_x, ty - th - pad_y), (tx + tw + pad_x, ty + baseline + 2), (20, 20, 30), -1)
+                    cv2.putText(result_img, delta_str, (tx, ty), cv2.FONT_HERSHEY_SIMPLEX, ov_font_scale, draw_color, ov_font_thick, cv2.LINE_AA)
 
         # Đánh giá tổng kết quả của Task
         if not evaluated_rules:

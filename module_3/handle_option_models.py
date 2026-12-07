@@ -12,6 +12,12 @@ from PyQt5.QtWidgets import QStyledItemDelegate, QStyleOptionButton, QStyle
 from PyQt5.QtCore import Qt, QRect
 from PyQt5.QtGui import QStandardItem
 from mysql.connector import Error
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import (
+    QDialog, QFrame, QGraphicsDropShadowEffect,
+    QLabel, QPushButton, QVBoxLayout,
+)
 import cv2, numpy as np
 from pathlib import Path
 from typing import Final, Any, Optional, Dict
@@ -1100,6 +1106,75 @@ class Process_Model:
         dlg.exec_()
         self.load_task_calculator_config()
 
+    def dialog_task_will_be_update_soon(self):
+        """Tạo 1 hộp thoại thông báo cho user biết task này sẽ được update trong thời gian sớm."""
+        parent_win = self._get_top_level_window() if hasattr(self, '_get_top_level_window') else None
+        dialog = QDialog(parent_win)
+        dialog.setAttribute(Qt.WA_DeleteOnClose, True)
+        dialog.setModal(True)
+        dialog.setFixedWidth(420)
+        dialog.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        dialog.setAttribute(Qt.WA_TranslucentBackground)
+
+        # Layout ngoài chừa khoảng trống để hiển thị đổ bóng
+        outer = QVBoxLayout(dialog)
+        outer.setContentsMargins(24, 24, 24, 24)
+
+        card = QFrame()
+        card.setObjectName("card")
+        shadow = QGraphicsDropShadowEffect(card)
+        shadow.setBlurRadius(32)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(0, 0, 0, 70))
+        card.setGraphicsEffect(shadow)
+        outer.addWidget(card)
+
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(32, 32, 32, 28)
+        layout.setSpacing(12)
+
+        icon = QLabel("🚀")
+        icon.setObjectName("icon")
+        icon.setFixedSize(72, 72)
+        icon.setAlignment(Qt.AlignCenter)
+        layout.addWidget(icon, alignment=Qt.AlignHCenter)
+
+        title = QLabel("Sắp ra mắt")
+        title.setObjectName("title")
+        title.setAlignment(Qt.AlignCenter)
+        layout.addWidget(title)
+
+        message = QLabel(
+            "Tính năng này đang được hoàn thiện và sẽ được cập nhật trong thời gian sớm.\n"
+            "Cảm ơn bạn!"
+        )
+        message.setObjectName("message")
+        message.setAlignment(Qt.AlignCenter)
+        message.setWordWrap(True)
+        layout.addWidget(message)
+
+        layout.addSpacing(12)
+
+        btn = QPushButton("Đã hiểu")
+        btn.setObjectName("okBtn")
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.setFixedHeight(42)
+        btn.setDefault(True)
+        btn.clicked.connect(dialog.accept)
+        layout.addWidget(btn)
+
+        dialog.setStyleSheet(task_will_be_soon)
+
+        try:
+            dialog.exec_()
+        finally:
+            try:
+                dialog.hide()
+                dialog.setParent(None)
+                dialog.deleteLater()
+            except Exception:
+                pass
+        
     def get_key_model(self):
         """Trả về tuple key_model dạng ('camera-X', 'model-Y')."""
         cam_str = str(self.camera_name) if getattr(self, 'camera_name', None) else ""

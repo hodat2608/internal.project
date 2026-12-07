@@ -13,7 +13,7 @@ from PyQt5 import QtCore, QtGui, QtWidgets
 from module_1.table_db import *
 import subprocess
 import platform
-from module_1.root_path import resource_path, get_mysql_config_path
+from module_1.root_path import resource_path, get_mysql_config_path, protect_mysql_password
 from app_logger.app_logger import get_logger as _get_logger, open_log_window
 _log = _get_logger('module_1.database')
 
@@ -161,10 +161,11 @@ class Connect2Mysql:
             bak_path = filepath + '.bak'
 
             # 1. Ghi an toàn vào file tạm .tmp và ép ghi (fsync) xuống đĩa cứng để chống hỏng file khi sập nguồn
+            safe_password = protect_mysql_password(password)
             with open(tmp_path, 'w', encoding='utf-8') as f:
                 f.write(f"host={host}\n")
                 f.write(f"user={user}\n")
-                f.write(f"password={password}\n")
+                f.write(f"password={safe_password}\n")
                 f.write(f"port={port}\n")
                 f.write(f"database={database}\n")
                 f.flush()
