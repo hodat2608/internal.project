@@ -66,7 +66,7 @@ class Ui_MainWindow(object):
         self.scrollArea.setWidgetResizable(True)
         self.scrollArea.setObjectName("scrollArea")
         self.scrollAreaWidgetContents = QtWidgets.QWidget()
-        self.scrollAreaWidgetContents.setGeometry(QtCore.QRect(0, 0, 1661, 1280))
+        self.scrollAreaWidgetContents.setGeometry(QtCore.QRect(0, 0, 1661, 1250))
         self.scrollAreaWidgetContents.setObjectName("scrollAreaWidgetContents")
         self.verticalLayout_scrollContents = QtWidgets.QVBoxLayout(self.scrollAreaWidgetContents)
         self.verticalLayout_scrollContents.setContentsMargins(16, 16, 16, 16)
@@ -139,7 +139,7 @@ class Ui_MainWindow(object):
         self.groupBox_model_source.setMinimumSize(QtCore.QSize(0, 0))
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
-        font.setPointSize(10)
+        font.setPointSize(-1)
         font.setBold(True)
         font.setWeight(75)
         self.groupBox_model_source.setFont(font)
@@ -183,7 +183,7 @@ class Ui_MainWindow(object):
         self.label_2.setObjectName("label_2")
         self.hlayout_arch.addWidget(self.label_2)
         self.comboBox_source = QtWidgets.QComboBox(self.groupBox_model_source)
-        self.comboBox_source.setMinimumSize(QtCore.QSize(120, 30))
+        self.comboBox_source.setMinimumSize(QtCore.QSize(150, 30))
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
         font.setPointSize(10)
@@ -194,8 +194,6 @@ class Ui_MainWindow(object):
 "QComboBox::drop-down { border: none; }\n"
 "")
         self.comboBox_source.setObjectName("comboBox_source")
-        self.comboBox_source.addItem("")
-        self.comboBox_source.addItem("")
         self.comboBox_source.addItem("")
         self.comboBox_source.addItem("")
         self.hlayout_arch.addWidget(self.comboBox_source)
@@ -211,7 +209,7 @@ class Ui_MainWindow(object):
         self.label_3.setObjectName("label_3")
         self.hlayout_task.addWidget(self.label_3)
         self.comboBox_source_task = QtWidgets.QComboBox(self.groupBox_model_source)
-        self.comboBox_source_task.setMinimumSize(QtCore.QSize(120, 28))
+        self.comboBox_source_task.setMinimumSize(QtCore.QSize(150, 28))
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
         font.setPointSize(10)
@@ -239,7 +237,7 @@ class Ui_MainWindow(object):
         self.label_5.setObjectName("label_5")
         self.hlayout_runtime.addWidget(self.label_5)
         self.comboBox_model_runtime = QtWidgets.QComboBox(self.groupBox_model_source)
-        self.comboBox_model_runtime.setMinimumSize(QtCore.QSize(120, 28))
+        self.comboBox_model_runtime.setMinimumSize(QtCore.QSize(150, 28))
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
         font.setPointSize(10)
@@ -266,7 +264,7 @@ class Ui_MainWindow(object):
         self.label_11.setObjectName("label_11")
         self.hlayout_device.addWidget(self.label_11)
         self.comboBox_device_gpu = QtWidgets.QComboBox(self.groupBox_model_source)
-        self.comboBox_device_gpu.setMinimumSize(QtCore.QSize(120, 28))
+        self.comboBox_device_gpu.setMinimumSize(QtCore.QSize(150, 28))
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
         font.setPointSize(10)
@@ -285,7 +283,7 @@ class Ui_MainWindow(object):
         self.hlayout_model_arch.addLayout(self.vlayout_model_left)
         self.graphicsView = QtWidgets.QGraphicsView(self.groupBox_model_source)
         self.graphicsView.setMinimumSize(QtCore.QSize(0, 0))
-        self.graphicsView.setMaximumSize(QtCore.QSize(300, 16777215))
+        self.graphicsView.setMaximumSize(QtCore.QSize(16777215, 16777215))
         font = QtGui.QFont()
         font.setPointSize(10)
         self.graphicsView.setFont(font)
@@ -297,7 +295,7 @@ class Ui_MainWindow(object):
         self.groupBox_weights.setMinimumSize(QtCore.QSize(0, 0))
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
-        font.setPointSize(10)
+        font.setPointSize(-1)
         font.setBold(True)
         font.setWeight(75)
         self.groupBox_weights.setFont(font)
@@ -649,7 +647,7 @@ class Ui_MainWindow(object):
         self.groupBox_detection.setSizePolicy(sizePolicy)
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
-        font.setPointSize(10)
+        font.setPointSize(-1)
         font.setBold(True)
         font.setWeight(75)
         self.groupBox_detection.setFont(font)
@@ -767,9 +765,15 @@ class Ui_MainWindow(object):
         font.setBold(True)
         font.setWeight(75)
         self.comboBox_imgsz.setFont(font)
-        self.comboBox_imgsz.setStyleSheet("QComboBox { border: 1px solid #ababab; border-radius: 6px; }\n"
-"QComboBox::drop-down { border: none; }\n"
-"")
+        self.comboBox_imgsz.setStyleSheet("QComboBox {\n"
+"        border: 1px solid #ababab;\n"
+"        border-radius: 6px;\n"
+"        padding-left: 80px; /* Bù trừ khoảng trống của nút mũi tên bên phải */\n"
+"    }\n"
+"    QComboBox::drop-down {\n"
+"        border: none;\n"
+"        width: 20px;\n"
+"    }")
         self.comboBox_imgsz.setObjectName("comboBox_imgsz")
         self.comboBox_imgsz.addItem("")
         self.comboBox_imgsz.addItem("")
@@ -831,7 +835,7 @@ class Ui_MainWindow(object):
         self.groupBox_identity.setSizePolicy(sizePolicy)
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
-        font.setPointSize(10)
+        font.setPointSize(-1)
         font.setBold(True)
         font.setWeight(75)
         self.groupBox_identity.setFont(font)
@@ -877,9 +881,15 @@ class Ui_MainWindow(object):
         font.setBold(True)
         font.setWeight(75)
         self.comboBox_model_id.setFont(font)
-        self.comboBox_model_id.setStyleSheet("QComboBox { border: 1px solid #ababab; border-radius: 6px; }\n"
-"QComboBox::drop-down { border: none; }\n"
-"")
+        self.comboBox_model_id.setStyleSheet("QComboBox {\n"
+"        border: 1px solid #ababab;\n"
+"        border-radius: 6px;\n"
+"        padding-left: 80px; /* Bù trừ khoảng trống của nút mũi tên bên phải */\n"
+"    }\n"
+"    QComboBox::drop-down {\n"
+"        border: none;\n"
+"        width: 20px;\n"
+"    }")
         self.comboBox_model_id.setObjectName("comboBox_model_id")
         self.comboBox_model_id.addItem("")
         self.hlayout_model_id.addWidget(self.comboBox_model_id)
@@ -910,9 +920,15 @@ class Ui_MainWindow(object):
         font.setBold(True)
         font.setWeight(75)
         self.comboBox_camera_id.setFont(font)
-        self.comboBox_camera_id.setStyleSheet("QComboBox { border: 1px solid #ababab; border-radius: 6px; }\n"
-"QComboBox::drop-down { border: none; }\n"
-"")
+        self.comboBox_camera_id.setStyleSheet("QComboBox {\n"
+"        border: 1px solid #ababab;\n"
+"        border-radius: 6px;\n"
+"        padding-left: 80px; /* Bù trừ khoảng trống của nút mũi tên bên phải */\n"
+"    }\n"
+"    QComboBox::drop-down {\n"
+"        border: none;\n"
+"        width: 20px;\n"
+"    }")
         self.comboBox_camera_id.setObjectName("comboBox_camera_id")
         self.comboBox_camera_id.addItem("")
         self.hlayout_camera_id.addWidget(self.comboBox_camera_id)
@@ -961,7 +977,7 @@ class Ui_MainWindow(object):
         self.groupBox_10 = QtWidgets.QGroupBox(self.leftPanel)
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
-        font.setPointSize(10)
+        font.setPointSize(-1)
         font.setBold(True)
         font.setWeight(75)
         self.groupBox_10.setFont(font)
@@ -1006,9 +1022,15 @@ class Ui_MainWindow(object):
         font.setBold(True)
         font.setWeight(75)
         self.Image_format.setFont(font)
-        self.Image_format.setStyleSheet("QComboBox { border: 1px solid #ababab; border-radius: 6px; }\n"
-"QComboBox::drop-down { border: none; }\n"
-"")
+        self.Image_format.setStyleSheet("QComboBox {\n"
+"        border: 1px solid #ababab;\n"
+"        border-radius: 6px;\n"
+"        padding-left: 80px; /* Bù trừ khoảng trống của nút mũi tên bên phải */\n"
+"    }\n"
+"    QComboBox::drop-down {\n"
+"        border: none;\n"
+"        width: 20px;\n"
+"    }")
         self.Image_format.setObjectName("Image_format")
         self.Image_format.addItem("")
         self.Image_format.addItem("")
@@ -1272,70 +1294,12 @@ class Ui_MainWindow(object):
         self.hlayout_log = QtWidgets.QHBoxLayout()
         self.hlayout_log.setSpacing(6)
         self.hlayout_log.setObjectName("hlayout_log")
-        self.label_16 = QtWidgets.QLabel(self.groupBox_10)
-        self.label_16.setMinimumSize(QtCore.QSize(150, 0))
-        font = QtGui.QFont()
-        font.setPointSize(10)
-        self.label_16.setFont(font)
-        self.label_16.setObjectName("label_16")
-        self.hlayout_log.addWidget(self.label_16)
-        self.lineEdit_logging_image = QtWidgets.QLineEdit(self.groupBox_10)
-        self.lineEdit_logging_image.setMinimumSize(QtCore.QSize(0, 30))
-        font = QtGui.QFont()
-        font.setFamily("Segoe UI")
-        font.setPointSize(10)
-        font.setBold(True)
-        font.setWeight(75)
-        self.lineEdit_logging_image.setFont(font)
-        self.lineEdit_logging_image.setStyleSheet("QLineEdit {\n"
-"    border-radius: 8px;\n"
-"    border: 2px solid #bdc3c7; /* Đường viền */\n"
-"    padding: 5px 10px; /* Khoảng cách chữ với viền để không bị đè vào góc bo */\n"
-"    background-color: white;\n"
-"}\n"
-"\n"
-"/* Hiệu ứng khi nhấn chuột vào ô nhập (tùy chọn) */\n"
-"QLineEdit:focus {\n"
-"    border: 2px solid #3498db; \n"
-"}\n"
-"")
-        self.lineEdit_logging_image.setText("")
-        self.lineEdit_logging_image.setObjectName("lineEdit_logging_image")
-        self.hlayout_log.addWidget(self.lineEdit_logging_image)
-        self.pushButton_logging_image = QtWidgets.QPushButton(self.groupBox_10)
-        font = QtGui.QFont()
-        font.setPointSize(10)
-        self.pushButton_logging_image.setFont(font)
-        self.pushButton_logging_image.setStyleSheet("QPushButton {\n"
-"    background-color: transparent;\n"
-"    border: none;\n"
-"    border-radius: 6px;\n"
-"}\n"
-"QPushButton:hover {\n"
-"    background-color: rgba(0, 0, 0, 25);     /* nền hiện ra khi rê chuột */\n"
-"}\n"
-"QPushButton:pressed {\n"
-"    background-color: rgba(0, 0, 0, 50);     /* đậm hơn khi nhấn */\n"
-"}")
-        self.pushButton_logging_image.setText("")
-        self.pushButton_logging_image.setIcon(icon1)
-        self.pushButton_logging_image.setIconSize(QtCore.QSize(20, 20))
-        self.pushButton_logging_image.setObjectName("pushButton_logging_image")
-        self.hlayout_log.addWidget(self.pushButton_logging_image)
-        self.checkBox_logging_image = QtWidgets.QCheckBox(self.groupBox_10)
-        font = QtGui.QFont()
-        font.setPointSize(10)
-        self.checkBox_logging_image.setFont(font)
-        self.checkBox_logging_image.setText("")
-        self.checkBox_logging_image.setIconSize(QtCore.QSize(20, 20))
-        self.checkBox_logging_image.setObjectName("checkBox_logging_image")
-        self.hlayout_log.addWidget(self.checkBox_logging_image)
         self.gridLayout.addLayout(self.hlayout_log, 7, 0, 1, 1)
         self.vlayout_left_middle.addWidget(self.groupBox_10)
         self.groupBox_4 = QtWidgets.QGroupBox(self.leftPanel)
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
-        font.setPointSize(10)
+        font.setPointSize(-1)
         font.setBold(True)
         font.setWeight(75)
         self.groupBox_4.setFont(font)
@@ -1480,7 +1444,7 @@ class Ui_MainWindow(object):
         self.groupBox_table.setSizePolicy(sizePolicy)
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
-        font.setPointSize(10)
+        font.setPointSize(-1)
         font.setBold(True)
         font.setWeight(75)
         self.groupBox_table.setFont(font)
@@ -1509,7 +1473,7 @@ class Ui_MainWindow(object):
         self.vlayout_group_table.setObjectName("vlayout_group_table")
         self.tableView = QtWidgets.QTableView(self.groupBox_table)
         font = QtGui.QFont()
-        font.setPointSize(10)
+        font.setPointSize(-1)
         self.tableView.setFont(font)
         self.tableView.setStyleSheet("/* Khung tổng thể của bảng */\n"
 "QTableView, QTableWidget {\n"
@@ -1638,14 +1602,12 @@ class Ui_MainWindow(object):
         self.pushButton_edit_params.setText(_translate("MainWindow", "Administrator"))
         self.groupBox_model_source.setTitle(_translate("MainWindow", "Model Source & Runtime"))
         self.label_2.setText(_translate("MainWindow", "🟢 Architecture:"))
-        self.comboBox_source.setItemText(0, _translate("MainWindow", "Yolo V5"))
-        self.comboBox_source.setItemText(1, _translate("MainWindow", "Yolo V8"))
-        self.comboBox_source.setItemText(2, _translate("MainWindow", "Yolo V11"))
-        self.comboBox_source.setItemText(3, _translate("MainWindow", "Yolo V26"))
+        self.comboBox_source.setItemText(0, _translate("MainWindow", "Yolo V5 Engine"))
+        self.comboBox_source.setItemText(1, _translate("MainWindow", "Ultralytics Engine"))
         self.label_3.setText(_translate("MainWindow", "🟢 Task Type:"))
-        self.comboBox_source_task.setItemText(0, _translate("MainWindow", "Normal Box"))
+        self.comboBox_source_task.setItemText(0, _translate("MainWindow", "Bounding Box"))
         self.comboBox_source_task.setItemText(1, _translate("MainWindow", "Segmentation"))
-        self.comboBox_source_task.setItemText(2, _translate("MainWindow", "Rotation"))
+        self.comboBox_source_task.setItemText(2, _translate("MainWindow", "Rotation Box"))
         self.comboBox_source_task.setItemText(3, _translate("MainWindow", "Pose Estimation"))
         self.label_5.setText(_translate("MainWindow", "🟢 Runtime:"))
         self.comboBox_model_runtime.setItemText(0, _translate("MainWindow", "PyTorch"))
@@ -1698,10 +1660,8 @@ class Ui_MainWindow(object):
         self.lineEdit_NG_image_detected.setPlaceholderText(_translate("MainWindow", "C:/Image"))
         self.label_13.setText(_translate("MainWindow", "├── OK Image Original:"))
         self.lineEdit_OK_image_original.setPlaceholderText(_translate("MainWindow", "C:/Image"))
-        self.label_15.setText(_translate("MainWindow", "├── OK Image Detected:"))
+        self.label_15.setText(_translate("MainWindow", "└── OK Image Detected:"))
         self.lineEdit_OK_image_detected.setPlaceholderText(_translate("MainWindow", "C:/Image"))
-        self.label_16.setText(_translate("MainWindow", "└── Logging Image:"))
-        self.lineEdit_logging_image.setPlaceholderText(_translate("MainWindow", "C:/Image"))
         self.groupBox_4.setTitle(_translate("MainWindow", "Operator"))
         self.pushButton_load_parameters.setToolTip(_translate("MainWindow", "Load Parameters"))
         self.pushButton_save_data.setToolTip(_translate("MainWindow", "Save Parameters"))

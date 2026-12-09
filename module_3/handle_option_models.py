@@ -1506,7 +1506,9 @@ class Process_Model:
                 QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks
             )
             if folder:
-                self.uic.lineEdit_logging_image.setText(folder)
+                self._folder_image_logging = folder
+                if hasattr(self.uic, 'lineEdit_logging_image') and self.uic.lineEdit_logging_image is not None:
+                    self.uic.lineEdit_logging_image.setText(folder)
     
 
     def detect_img(self):
@@ -1822,7 +1824,10 @@ class Process_Model:
             save_ok_original = self.uic.checkBox_OK_image_original.isChecked()
             folder_ok_detected_path = self.uic.lineEdit_OK_image_detected.text().strip()
             save_ok_detected = self.uic.checkBox_OK_image_detected.isChecked()
-            folder_image_logging = self.uic.lineEdit_logging_image.text().strip()
+            if hasattr(self.uic, 'lineEdit_logging_image') and self.uic.lineEdit_logging_image is not None:
+                folder_image_logging = self.uic.lineEdit_logging_image.text().strip()
+            else:
+                folder_image_logging = str(getattr(self, '_folder_image_logging', '') or '')
             
             try:
                 cursor.execute("SHOW COLUMNS FROM WEIGHTS LIKE 'Image_format'")
@@ -2079,8 +2084,10 @@ class Process_Model:
                 self.uic.comboBox_imgsz.setCurrentText(str(size_value))
                 self.uic.lineEdit_data_change.setText(activity_history)
                 self.uic.comboBox_device_gpu.setCurrentText(device)
-                self.uic.comboBox_source.setCurrentText(source)
-                self.uic.comboBox_source_task.setCurrentText(task)
+                source_norm = YoloFactory.normalize_source(source)
+                task_norm = YoloFactory.normalize_task(task)
+                self.uic.comboBox_source.setCurrentText(source_norm)
+                self.uic.comboBox_source_task.setCurrentText(task_norm)
                 self.uic.comboBox_model_runtime.setCurrentText(model_runtime)
                 self.uic.lineEdit_weight_tensorrt.setText(weight_tensorrt_path)
                 self.uic.lineEdit_classes_txt.setText(classes_file_path)
@@ -2096,7 +2103,9 @@ class Process_Model:
                 self.uic.checkBox_OK_image_original.setChecked(save_ok_original)
                 self.uic.lineEdit_OK_image_detected.setText(folder_ok_detected_path)
                 self.uic.checkBox_OK_image_detected.setChecked(save_ok_detected)
-                self.uic.lineEdit_logging_image.setText(folder_image_logging)
+                self._folder_image_logging = str(folder_image_logging or '')
+                if hasattr(self.uic, 'lineEdit_logging_image') and self.uic.lineEdit_logging_image is not None:
+                    self.uic.lineEdit_logging_image.setText(self._folder_image_logging)
 
                 # Gọi Factory xử lý toàn bộ logic khởi tạo Model (kèm chạy detect ảnh đen theo đúng imgsz/conf)
                 try:
@@ -2108,7 +2117,7 @@ class Process_Model:
                 except Exception:
                     cur_conf = 0.25
                 factory_result = YoloFactory.load_model(
-                    source, task, model_runtime, weight_path, device,
+                    source_norm, task_norm, model_runtime, weight_path, device,
                     imgsz=cur_sz, conf=cur_conf
                 )
                 if factory_result.get("success"):

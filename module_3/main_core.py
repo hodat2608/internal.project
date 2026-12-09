@@ -3939,7 +3939,8 @@ class CameraTabManager:
         ui_child.pushButton_NG_image_detected.clicked.connect(lambda _: processor.browse_folder_ng_img_detected())
         ui_child.pushButton_OK_image_original.clicked.connect(lambda _: processor.browse_folder_ok_img_original())
         ui_child.pushButton_OK_image_detected.clicked.connect(lambda _: processor.browse_folder_ok_img_detected())
-        ui_child.pushButton_logging_image.clicked.connect(lambda _: processor.browse_folder_image_logging())
+        if hasattr(ui_child, 'pushButton_logging_image') and ui_child.pushButton_logging_image is not None:
+            ui_child.pushButton_logging_image.clicked.connect(lambda _: processor.browse_folder_image_logging())
         if hasattr(ui_child, 'pushButton_add_tasks'):
             ui_child.pushButton_add_tasks.clicked.connect(lambda _: processor.open_task_workspace())
         if hasattr(ui_child, 'pushButton_data_calculator'):

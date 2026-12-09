@@ -96,7 +96,7 @@ QScrollBar::handle:vertical:hover {
          <x>0</x>
          <y>0</y>
          <width>1661</width>
-         <height>1280</height>
+         <height>1250</height>
         </rect>
        </property>
        <layout class="QVBoxLayout" name="verticalLayout_scrollContents">
@@ -334,7 +334,7 @@ QGroupBox::title {
                         <widget class="QComboBox" name="comboBox_source">
                          <property name="minimumSize">
                           <size>
-                           <width>120</width>
+                           <width>150</width>
                            <height>30</height>
                           </size>
                          </property>
@@ -353,22 +353,12 @@ QComboBox::drop-down { border: none; }
                          </property>
                          <item>
                           <property name="text">
-                           <string>Yolo V5</string>
+                           <string>Yolo V5 Engine</string>
                           </property>
                          </item>
                          <item>
                           <property name="text">
-                           <string>Yolo V8</string>
-                          </property>
-                         </item>
-                         <item>
-                          <property name="text">
-                           <string>Yolo V11</string>
-                          </property>
-                         </item>
-                         <item>
-                          <property name="text">
-                           <string>Yolo V26</string>
+                           <string>Ultralytics Engine</string>
                           </property>
                          </item>
                         </widget>
@@ -405,7 +395,7 @@ QComboBox::drop-down { border: none; }
                         <widget class="QComboBox" name="comboBox_source_task">
                          <property name="minimumSize">
                           <size>
-                           <width>120</width>
+                           <width>150</width>
                            <height>28</height>
                           </size>
                          </property>
@@ -424,7 +414,7 @@ QComboBox::drop-down { border: none; }
                          </property>
                          <item>
                           <property name="text">
-                           <string>Normal Box</string>
+                           <string>Bounding Box</string>
                           </property>
                          </item>
                          <item>
@@ -434,7 +424,7 @@ QComboBox::drop-down { border: none; }
                          </item>
                          <item>
                           <property name="text">
-                           <string>Rotation</string>
+                           <string>Rotation Box</string>
                           </property>
                          </item>
                          <item>
@@ -476,7 +466,7 @@ QComboBox::drop-down { border: none; }
                         <widget class="QComboBox" name="comboBox_model_runtime">
                          <property name="minimumSize">
                           <size>
-                           <width>120</width>
+                           <width>150</width>
                            <height>28</height>
                           </size>
                          </property>
@@ -542,7 +532,7 @@ QComboBox::drop-down { border: none; }
                         <widget class="QComboBox" name="comboBox_device_gpu">
                          <property name="minimumSize">
                           <size>
-                           <width>120</width>
+                           <width>150</width>
                            <height>28</height>
                           </size>
                          </property>
@@ -590,7 +580,7 @@ QComboBox::drop-down { border: none; }
                      </property>
                      <property name="maximumSize">
                       <size>
-                       <width>300</width>
+                       <width>16777215</width>
                        <height>16777215</height>
                       </size>
                      </property>
@@ -1514,9 +1504,15 @@ QSpinBox::up-button, QSpinBox::down-button { border: none; }
                       </font>
                      </property>
                      <property name="styleSheet">
-                      <string notr="true">QComboBox { border: 1px solid #ababab; border-radius: 6px; }
-QComboBox::drop-down { border: none; }
-</string>
+                      <string notr="true">QComboBox {
+        border: 1px solid #ababab;
+        border-radius: 6px;
+        padding-left: 80px; /* Bù trừ khoảng trống của nút mũi tên bên phải */
+    }
+    QComboBox::drop-down {
+        border: none;
+        width: 20px;
+    }</string>
                      </property>
                      <item>
                       <property name="text">
@@ -1744,9 +1740,15 @@ QGroupBox::title {
                       </font>
                      </property>
                      <property name="styleSheet">
-                      <string notr="true">QComboBox { border: 1px solid #ababab; border-radius: 6px; }
-QComboBox::drop-down { border: none; }
-</string>
+                      <string notr="true">QComboBox {
+        border: 1px solid #ababab;
+        border-radius: 6px;
+        padding-left: 80px; /* Bù trừ khoảng trống của nút mũi tên bên phải */
+    }
+    QComboBox::drop-down {
+        border: none;
+        width: 20px;
+    }</string>
                      </property>
                      <item>
                       <property name="text">
@@ -1815,9 +1817,15 @@ QComboBox::drop-down { border: none; }
                       </font>
                      </property>
                      <property name="styleSheet">
-                      <string notr="true">QComboBox { border: 1px solid #ababab; border-radius: 6px; }
-QComboBox::drop-down { border: none; }
-</string>
+                      <string notr="true">QComboBox {
+        border: 1px solid #ababab;
+        border-radius: 6px;
+        padding-left: 80px; /* Bù trừ khoảng trống của nút mũi tên bên phải */
+    }
+    QComboBox::drop-down {
+        border: none;
+        width: 20px;
+    }</string>
                      </property>
                      <item>
                       <property name="text">
@@ -1993,9 +2001,15 @@ QGroupBox::title {
                       </font>
                      </property>
                      <property name="styleSheet">
-                      <string notr="true">QComboBox { border: 1px solid #ababab; border-radius: 6px; }
-QComboBox::drop-down { border: none; }
-</string>
+                      <string notr="true">QComboBox {
+        border: 1px solid #ababab;
+        border-radius: 6px;
+        padding-left: 80px; /* Bù trừ khoảng trống của nút mũi tên bên phải */
+    }
+    QComboBox::drop-down {
+        border: none;
+        width: 20px;
+    }</string>
                      </property>
                      <item>
                       <property name="text">
@@ -2400,7 +2414,7 @@ QPushButton:pressed {
                       </font>
                      </property>
                      <property name="text">
-                      <string>├── OK Image Detected:</string>
+                      <string>└── OK Image Detected:</string>
                      </property>
                     </widget>
                    </item>
@@ -2502,115 +2516,6 @@ QPushButton:pressed {
                    <property name="spacing">
                     <number>6</number>
                    </property>
-                   <item>
-                    <widget class="QLabel" name="label_16">
-                     <property name="minimumSize">
-                      <size>
-                       <width>150</width>
-                       <height>0</height>
-                      </size>
-                     </property>
-                     <property name="font">
-                      <font>
-                       <pointsize>10</pointsize>
-                      </font>
-                     </property>
-                     <property name="text">
-                      <string>└── Logging Image:</string>
-                     </property>
-                    </widget>
-                   </item>
-                   <item>
-                    <widget class="QLineEdit" name="lineEdit_logging_image">
-                     <property name="minimumSize">
-                      <size>
-                       <width>0</width>
-                       <height>30</height>
-                      </size>
-                     </property>
-                     <property name="font">
-                      <font>
-                       <family>Segoe UI</family>
-                       <pointsize>10</pointsize>
-                       <weight>75</weight>
-                       <bold>true</bold>
-                      </font>
-                     </property>
-                     <property name="styleSheet">
-                      <string notr="true">QLineEdit {
-    border-radius: 8px;
-    border: 2px solid #bdc3c7; /* Đường viền */
-    padding: 5px 10px; /* Khoảng cách chữ với viền để không bị đè vào góc bo */
-    background-color: white;
-}
-
-/* Hiệu ứng khi nhấn chuột vào ô nhập (tùy chọn) */
-QLineEdit:focus {
-    border: 2px solid #3498db; 
-}
-</string>
-                     </property>
-                     <property name="text">
-                      <string/>
-                     </property>
-                     <property name="placeholderText">
-                      <string>C:/Image</string>
-                     </property>
-                    </widget>
-                   </item>
-                   <item>
-                    <widget class="QPushButton" name="pushButton_logging_image">
-                     <property name="font">
-                      <font>
-                       <pointsize>10</pointsize>
-                      </font>
-                     </property>
-                     <property name="styleSheet">
-                      <string notr="true">QPushButton {
-    background-color: transparent;
-    border: none;
-    border-radius: 6px;
-}
-QPushButton:hover {
-    background-color: rgba(0, 0, 0, 25);     /* nền hiện ra khi rê chuột */
-}
-QPushButton:pressed {
-    background-color: rgba(0, 0, 0, 50);     /* đậm hơn khi nhấn */
-}</string>
-                     </property>
-                     <property name="text">
-                      <string/>
-                     </property>
-                     <property name="icon">
-                      <iconset>
-                       <normaloff>assert/icon/folder1.png</normaloff>assert/icon/folder1.png</iconset>
-                     </property>
-                     <property name="iconSize">
-                      <size>
-                       <width>20</width>
-                       <height>20</height>
-                      </size>
-                     </property>
-                    </widget>
-                   </item>
-                   <item>
-                    <widget class="QCheckBox" name="checkBox_logging_image">
-                     <property name="font">
-                      <font>
-                       <pointsize>10</pointsize>
-                      </font>
-                     </property>
-                     <property name="text">
-                      <string/>
-                     </property>
-                     <property name="iconSize">
-                      <size>
-                       <width>20</width>
-                       <height>20</height>
-                      </size>
-                     </property>
-                    </widget>
-                   </item>
                   </layout>
                  </item>
                 </layout>
