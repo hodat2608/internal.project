@@ -1093,11 +1093,17 @@ class Process_Model:
             QMessageBox.warning(None, "Chưa chọn Camera", "Không tìm thấy thông tin Camera ID. Vui lòng kiểm tra lại cấu hình Camera!")
             return
 
+        cur_task_type = (
+            self.uic.comboBox_source_task.currentText()
+            if hasattr(self.uic, 'comboBox_source_task') and self.uic.comboBox_source_task is not None
+            else YoloFactory.TASK_BBOX
+        )
         from module_3.task_workspace_dialog import TaskWorkspaceDialog
         dlg = TaskWorkspaceDialog(
             camera_id=cam_id,
             camera_name=self.camera_name,
             model_id=mod_id,
+            model_task_type=cur_task_type,
             item_code=self.item_code,
             cursor=self.cursor,
             connection=self.connect_db,
@@ -1214,6 +1220,12 @@ class Process_Model:
                     t['multishot_rule'] = t.get('multishot_rule') or get_multishot_rule(self.cursor, t['id'])
                 elif t.get('task_type') == 'ROI_ZONE_INSPECTION':
                     t['roi_rule'] = t.get('roi_rule') or get_roi_rule(self.cursor, t['id'])
+                elif t.get('task_type') == 'OBB_INSPECTION':
+                    from module_3.obb_task_db import get_obb_rule
+                    t['obb_rule'] = t.get('obb_rule') or get_obb_rule(self.cursor, t['id'])
+                elif t.get('task_type') == 'SEG_INSPECTION':
+                    from module_3.seg_task_db import get_seg_rule
+                    t['seg_rule'] = t.get('seg_rule') or get_seg_rule(self.cursor, t['id'])
                 else:
                     t['rules'] = t.get('rules') or get_task_rules(self.cursor, t['id'])
                 tasks_list.append(t)

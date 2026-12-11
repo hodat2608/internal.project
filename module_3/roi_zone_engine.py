@@ -77,22 +77,25 @@ def _is_bbox_matching_zone(
     return (rx1 <= cx <= rx2) and (ry1 <= cy <= ry2)
 
 
-_VALID_COUNT_OPERATORS = ('!=', '>', '<', '>=', '<=')
+_VALID_COUNT_OPERATORS = ('!=', '==', '>', '<', '>=', '<=')
 
 
 def _evaluate_count_condition(count: int, operator: str, target_count: int) -> bool:
     """
-    Đánh giá điều kiện số lượng trong vùng PRESENCE.
-    Trả về True nếu THỎA điều kiện báo NG, False nếu đạt OK:
-    - '!=' : count != target_count -> NG (VD: lo_xo_ok, target=2 -> khác 2 là NG, bằng 2 là OK)
-    - '>'  : count >  target_count -> NG (VD: bui_chi, target=2 -> lớn hơn 2 là NG, <= 2 là OK)
-    - '<'  : count <  target_count -> NG (mặc định tương thích ngược vùng PRESENCE cũ)
-    - '>=' : count >= target_count -> NG
-    - '<=' : count <= target_count -> NG
+    Đánh giá biểu thức so sánh số lượng trong vùng PRESENCE.
+    Trả về True nếu biểu thức so sánh ĐÚNG (kết quả OK hay NG phụ thuộc condition_true_result):
+    - '!=' : count != target_count
+    - '==' : count == target_count
+    - '>'  : count >  target_count
+    - '<'  : count <  target_count (mặc định tương thích ngược)
+    - '>=' : count >= target_count
+    - '<=' : count <= target_count
     """
     op = str(operator or '<').strip()
     if op == '!=':
         return count != target_count
+    if op == '==':
+        return count == target_count
     if op == '>':
         return count > target_count
     if op == '<':
@@ -486,14 +489,15 @@ def evaluate_roi_zone_tasks(
 
     annotated_img = image_rgb.copy() if draw_overlay else image_rgb
 
-    # Dynamic visual scale dựa theo kích thước ảnh
-    base_dim = max(img_w, img_h)
-    scale = max(0.5, min(2.5, base_dim / 1280.0))
-    border_thickness = max(2, int(round(scale * 2.2)))
-    dash_len = max(8, int(round(12 * scale)))
-    gap_len = max(5, int(round(7 * scale)))
-    font_scale = max(0.40, min(0.9, 0.45 * scale))
-    font_thick = max(1, int(round(scale * 0.9)))
+    # Dynamic visual scale tỷ lệ thuận theo kích thước ảnh (chuẩn tham chiếu ~1600px, ảnh nhỏ tự thu gọn hài hòa)
+    ref_dim = (float(img_w) + float(img_h)) / 2.0
+    scale = max(0.25, min(2.5, ref_dim / 1280.0))
+    border_thickness = max(1, int(round(scale * 2.2)))
+    dash_len = max(5, int(round(12 * scale)))
+    gap_len = max(3, int(round(7 * scale)))
+    font_scale = max(0.28, min(1.30, 0.45 * scale))
+    font_thick = 1 if font_scale < 0.62 else max(2, int(round(scale * 1.1)))
+    tag_pad = max(2, int(round(4 * scale)))
 
     # =========================================================================
     # HIỆU ỨNG LÀM ĐEN MỜ / HIGHLIGHT VÙNG ROI KHI DETECT HIỂN THỊ LÊN UI
@@ -660,14 +664,21 @@ def evaluate_roi_zone_tasks(
             anchor_lbl_hud = _to_ascii_hud(anchor_lbl)
             matched_anchor = z.get('matched_anchor', True)
 
+            cond_true_res = str(z.get('condition_true_result') or 'NG').strip().upper()
+            if cond_true_res not in ('OK', 'NG'):
+                cond_true_res = 'NG'
+
             # Xử lý trường hợp vùng bám nhãn nhưng không phát hiện thấy nhãn định vị anchor
             if is_follow and not matched_anchor:
                 if rule_enabled and z_type == 'PRESENCE':
                     target_count_u = int(z.get('target_count', z.get('min_count', 1)))
                     count_op_u = str(z.get('count_operator') or '<').strip()
                     target_role_u = str(z.get('target_role') or 'OK_LABEL').strip().upper()
-                    if target_role_u == 'NG_LABEL':
-                        is_viol_u = _evaluate_count_condition(0, count_op_u, target_count_u)
+                    cond_hit_u = _evaluate_count_condition(0, count_op_u, target_count_u)
+                    if cond_true_res == 'OK':
+                        is_viol_u = not cond_hit_u
+                    elif target_role_u == 'NG_LABEL':
+                        is_viol_u = cond_hit_u
                     else:
                         is_viol_u = True
                     if is_viol_u:
@@ -677,6 +688,7 @@ def evaluate_roi_zone_tasks(
                         'zone_name': z_name,
                         'zone_type': z_type,
                         'rule_enabled': rule_enabled,
+                        'condition_true_result': cond_true_res,
                         'rect': [0, 0, 0, 0],
                         'target_label': str(z.get('target_label') or 'ALL'),
                         'target_count': target_count_u,
@@ -685,12 +697,26 @@ def evaluate_roi_zone_tasks(
                         'detected_count': 0,
                         'is_violated': is_viol_u
                     })
-                else:
-                    # Với HIGHLIGHT / INSPECTION / EXCLUSION: Không có anchor -> Không kích hoạt vùng ảo / không báo NG
+                elif rule_enabled and z_type == 'INSPECTION' and cond_true_res == 'OK':
+                    violation_msg = f"{z_name}: Anchor '{anchor_lbl_hud}' not found (required OK)"
+                    task_violations.append(violation_msg)
                     zone_statuses.append({
                         'zone_name': z_name,
                         'zone_type': z_type,
                         'rule_enabled': rule_enabled,
+                        'condition_true_result': cond_true_res,
+                        'rect': [0, 0, 0, 0],
+                        'target_label': str(z.get('target_label') or 'ALL'),
+                        'detected_count': 0,
+                        'is_violated': True
+                    })
+                else:
+                    # Với HIGHLIGHT / INSPECTION(NG) / EXCLUSION: Không có anchor -> Không kích hoạt vùng ảo / không báo NG
+                    zone_statuses.append({
+                        'zone_name': z_name,
+                        'zone_type': z_type,
+                        'rule_enabled': rule_enabled,
+                        'condition_true_result': cond_true_res,
                         'rect': [0, 0, 0, 0],
                         'target_label': str(z.get('target_label') or 'ALL'),
                         'detected_count': 0,
@@ -735,26 +761,35 @@ def evaluate_roi_zone_tasks(
                 # Chế độ chỉ Highlight vùng quan tâm: KHÔNG phán định OK/NG
                 is_zone_violated = False
             elif z_type == 'INSPECTION':
-                # Vùng bắt lỗi: Nếu có phế phẩm trong vùng này -> Vi phạm
-                if len(inside_dets) > 0:
-                    is_zone_violated = True
-                    det_names = ", ".join(sorted({_to_ascii_hud(d['name']) for d in inside_dets}))
-                    violation_msg = f"{z_name}{pos_desc}{follow_desc}: Detected {len(inside_dets)} defect(s) [{det_names}]"
-                    # Đánh dấu vi phạm vào detection gốc
-                    for dinfo in inside_dets:
-                        dinfo['raw']['is_roi_violation'] = True
-                        orig = dinfo['raw'].get('_orig_candidate')
-                        if isinstance(orig, dict):
-                            orig['color'] = (171, 33, 56)
+                # Điều kiện: có đối tượng chỉ định nằm trong vùng ROI (theo pos_mode)
+                cond_hit = (len(inside_dets) > 0)
+                if cond_true_res == 'OK':
+                    # Thỏa điều kiện (có trong ROI) => OK, ngược lại (không có trong ROI) => NG
+                    if not cond_hit:
+                        is_zone_violated = True
+                        violation_msg = f"{z_name}{pos_desc}{follow_desc}: Missing '{target_lbl_hud}' in ROI (0 -> NG)"
+                else:
+                    # Mặc định: Thỏa điều kiện (có trong ROI) => NG, ngược lại => OK
+                    if cond_hit:
+                        is_zone_violated = True
+                        det_names = ", ".join(sorted({_to_ascii_hud(d['name']) for d in inside_dets}))
+                        violation_msg = f"{z_name}{pos_desc}{follow_desc}: Detected {len(inside_dets)} defect(s) [{det_names}]"
+                        for dinfo in inside_dets:
+                            dinfo['raw']['is_roi_violation'] = True
+                            orig = dinfo['raw'].get('_orig_candidate')
+                            if isinstance(orig, dict):
+                                orig['color'] = (171, 33, 56)
             elif z_type == 'PRESENCE':
-                # Đánh giá số lượng theo toán tử chỉ định (!=, >, <, >=, <=) và loại đối tượng (OK_LABEL / NG_LABEL)
+                # Đánh giá số lượng theo toán tử chỉ định (!=, ==, >, <, >=, <=) và Phán định (NG / OK)
                 det_cnt = len(inside_dets)
-                is_zone_violated = _evaluate_count_condition(det_cnt, count_op, target_count)
+                cond_hit = _evaluate_count_condition(det_cnt, count_op, target_count)
+                is_zone_violated = cond_hit if cond_true_res == 'NG' else (not cond_hit)
                 role_tag = "NG-Obj" if target_role == 'NG_LABEL' else "OK-Obj"
                 if is_zone_violated:
+                    rule_dir = f"{cond_true_res}:{count_op}{target_count}"
                     violation_msg = (
                         f"{z_name}{follow_desc}: [{role_tag}] '{target_lbl_hud}' "
-                        f"count={det_cnt} ({count_op} {target_count}) -> NG"
+                        f"count={det_cnt} ({rule_dir}) -> NG"
                     )
                     for dinfo in inside_dets:
                         dinfo['raw']['is_roi_violation'] = True
@@ -772,6 +807,7 @@ def evaluate_roi_zone_tasks(
                 'zone_name': z_name,
                 'zone_type': z_type,
                 'rule_enabled': rule_enabled,
+                'condition_true_result': cond_true_res,
                 'position_mode': pos_mode,
                 'target_count': target_count,
                 'count_operator': count_op,
@@ -805,11 +841,12 @@ def evaluate_roi_zone_tasks(
                 elif z_type == 'PRESENCE':
                     color = (0, 120, 255) if not is_zone_violated else (255, 0, 0)  # Xanh dương / Đỏ nếu vi phạm (RGB)
                     role_short = "NG" if target_role == 'NG_LABEL' else "OK"
-                    tag_str = f"[PRESENCE|{role_short}{follow_tag}] {z_name} ({len(inside_dets)} | NG:{count_op}{target_count})"
+                    tag_str = f"[PRESENCE|{role_short}{follow_tag}] {z_name} ({len(inside_dets)} | {cond_true_res}:{count_op}{target_count})"
                 else:
-                    color = (255, 0, 0) if is_zone_violated else (0, 200, 0)  # Đỏ nếu có lỗi / Xanh lá nếu sạch (RGB)
+                    color = (255, 0, 0) if is_zone_violated else (0, 200, 0)  # Đỏ nếu vi phạm / Xanh lá nếu đạt (RGB)
                     pos_tag = f"|{pos_mode}" if pos_mode != 'CENTER' else ""
-                    tag_str = f"[INSPECT{pos_tag}{follow_tag}] {z_name} ({len(inside_dets)})"
+                    j_tag = "|OK" if cond_true_res == 'OK' else ""
+                    tag_str = f"[INSPECT{pos_tag}{j_tag}{follow_tag}] {z_name} ({len(inside_dets)})"
 
                 tag_str = _to_ascii_hud(tag_str)
 
@@ -837,19 +874,28 @@ def evaluate_roi_zone_tasks(
                             _draw_dashed_line(annotated_img, (ax_px, ay_px), (mcx, mcy), (255, 220, 0), max(1, border_thickness - 1), dash_length=8, gap_length=6)
                             cv2.circle(annotated_img, (ax_px, ay_px), max(4, int(4 * scale)), (255, 220, 0), -1, cv2.LINE_AA)
 
-                # 3. Vẽ nhãn badge tiêu đề vùng ROI với nền mờ sắc nét
-                (tw, th), _ = cv2.getTextSize(tag_str, cv2.FONT_HERSHEY_SIMPLEX, font_scale, font_thick)
-                by1 = max(0, ry1 - th - 8)
-                by2 = ry1
-                cv2.rectangle(annotated_img, (rx1, by1), (rx1 + tw + 8, by2), color, -1)
+                # 3. Vẽ nhãn badge tiêu đề vùng ROI tự co giãn theo kích thước ảnh & không tràn biên
+                tag_fs = font_scale
+                tag_ft = font_thick
+                (tw, th), baseline = cv2.getTextSize(tag_str, cv2.FONT_HERSHEY_SIMPLEX, tag_fs, tag_ft)
+                max_tag_w = max(80, int(img_w * 0.72) - tag_pad * 2)
+                if tw > max_tag_w and tw > 0:
+                    tag_fs = max(0.26, tag_fs * (max_tag_w / float(tw)))
+                    tag_ft = 1 if tag_fs < 0.62 else max(1, tag_ft)
+                    (tw, th), baseline = cv2.getTextSize(tag_str, cv2.FONT_HERSHEY_SIMPLEX, tag_fs, tag_ft)
+                bx1 = max(0, min(rx1, img_w - tw - tag_pad * 2))
+                bx2 = min(img_w - 1, bx1 + tw + tag_pad * 2)
+                by1 = max(0, ry1 - th - tag_pad * 2)
+                by2 = max(by1 + th + tag_pad * 2, ry1)
+                cv2.rectangle(annotated_img, (bx1, by1), (bx2, by2), color, -1)
                 cv2.putText(
                     annotated_img,
                     tag_str,
-                    (rx1 + 4, ry1 - 4),
+                    (bx1 + tag_pad, by2 - tag_pad),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    font_scale,
+                    tag_fs,
                     (255, 255, 255),
-                    font_thick,
+                    tag_ft,
                     cv2.LINE_AA
                 )
 

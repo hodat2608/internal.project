@@ -173,6 +173,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                     'target_count': int(z.get('target_count', z.get('min_count', 1))),
                     'count_operator': str(z.get('count_operator') or '<').strip(),
                     'target_role': str(z.get('target_role') or 'OK_LABEL').strip().upper(),
+                    'condition_true_result': str(z.get('condition_true_result') or 'NG').strip().upper(),
                     'follow_label_enabled': bool(z.get('follow_label_enabled', False)),
                     'anchor_label': str(z.get('anchor_label') or ''),
                     'follow_mode': str(z.get('follow_mode') or 'CENTER').upper(),
@@ -202,7 +203,8 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
         count_operator='<',
         target_role='OK_LABEL',
         rule_enabled=True,
-        exclusion_scope='INSIDE'
+        exclusion_scope='INSIDE',
+        condition_true_result='NG'
     ):
         """Thêm thủ công một vùng ROI mới."""
         if rect is None:
@@ -221,6 +223,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
             'target_count': cnt_val,
             'count_operator': str(count_operator or '<').strip(),
             'target_role': str(target_role or 'OK_LABEL').strip().upper(),
+            'condition_true_result': str(condition_true_result or 'NG').strip().upper(),
             'follow_label_enabled': follow_label_enabled,
             'anchor_label': anchor_label,
             'follow_mode': follow_mode,
@@ -742,6 +745,7 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                     'target_count': 0,
                     'count_operator': '<',
                     'target_role': 'OK_LABEL',
+                    'condition_true_result': 'NG',
                     'follow_label_enabled': False,
                     'anchor_label': '',
                     'follow_mode': 'CENTER',
@@ -1118,13 +1122,14 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
         self.combo_count_operator = QtWidgets.QComboBox()
         self.combo_count_operator.addItem("Khác (!=)", "!=")
+        self.combo_count_operator.addItem("Bằng (==)", "==")
         self.combo_count_operator.addItem("Lớn hơn (>)", ">")
         self.combo_count_operator.addItem("Bé hơn (<)", "<")
         self.combo_count_operator.addItem("Lớn hơn hoặc bằng (>=)", ">=")
         self.combo_count_operator.addItem("Bé hơn hoặc bằng (<=)", "<=")
         self.combo_count_operator.setToolTip(
-            "Điều kiện số lượng để phán định NG trong vùng PRESENCE:\n"
-            "Nếu số lượng đếm được trong vùng ROI thỏa mãn toán tử với 'Số lượng chỉ định' => NG, ngược lại => OK."
+            "Toán tử so sánh số lượng đếm được trong vùng ROI với 'Số lượng chỉ định'.\n"
+            "Kết quả khi thỏa điều kiện (OK hay NG) phụ thuộc vào mục 'Phán định' bên dưới."
         )
         self.combo_count_operator.currentIndexChanged.connect(self._on_presence_rule_changed)
         layout_zd.addRow("Toán tử:", self.combo_count_operator)
@@ -1134,6 +1139,17 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         self.spin_min_count.setValue(1)
         self.spin_min_count.valueChanged.connect(self._on_presence_rule_changed)
         layout_zd.addRow("Số lượng chỉ định:", self.spin_min_count)
+
+        self.combo_judgment = QtWidgets.QComboBox()
+        self.combo_judgment.addItem("🔴 Đánh giá NG (Thỏa điều kiện ⇒ NG)", "NG")
+        self.combo_judgment.addItem("🟢 Đánh giá OK (Thỏa điều kiện ⇒ OK)", "OK")
+        self.combo_judgment.setToolTip(
+            "Tùy chỉnh kết quả phán định khi điều kiện ROI thỏa mãn:\n"
+            "- Đánh giá NG: Thỏa điều kiện ⇒ NG, ngược lại ⇒ OK (mặc định).\n"
+            "- Đánh giá OK: Thỏa điều kiện ⇒ OK, ngược lại ⇒ NG."
+        )
+        self.combo_judgment.currentIndexChanged.connect(self._on_presence_rule_changed)
+        layout_zd.addRow("Phán định:", self.combo_judgment)
 
         self.lbl_zone_hint = QtWidgets.QLabel()
         self.lbl_zone_hint.setWordWrap(True)
@@ -1385,6 +1401,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 'target_count': 0,
                 'count_operator': '<',
                 'target_role': 'OK_LABEL',
+                'condition_true_result': 'NG',
                 'follow_label_enabled': False,
                 'anchor_label': self.available_labels[0] if self.available_labels else '',
                 'follow_mode': 'CENTER'
@@ -1418,7 +1435,9 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                     'EDGE_TOP': 'Cạnh trên',
                     'EDGE_BOTTOM': 'Cạnh dưới',
                 }
-                type_display = f"🟢 INSPECTION ({pos_short_map.get(pos_mode, 'Tâm')})"
+                j_res = str(z.get('condition_true_result') or 'NG').strip().upper()
+                j_sfx = " | ⇒OK" if j_res == 'OK' else ""
+                type_display = f"🟢 INSPECTION ({pos_short_map.get(pos_mode, 'Tâm')}{j_sfx})"
             elif z_type == 'EXCLUSION':
                 ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
                 type_display = "🟣 EXCLUSION (Ngoài)" if ex_scope == 'OUTSIDE' else "🔴 EXCLUSION (Trong)"
@@ -1426,8 +1445,9 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 t_cnt = int(z.get('target_count', z.get('min_count', 1)))
                 c_op = str(z.get('count_operator') or '<').strip()
                 t_role = str(z.get('target_role') or 'OK_LABEL').strip().upper()
+                j_res = str(z.get('condition_true_result') or 'NG').strip().upper()
                 role_short = "NG" if t_role == 'NG_LABEL' else "OK"
-                type_display = f"🔵 PRESENCE ({role_short} | {c_op}{t_cnt})"
+                type_display = f"🔵 PRESENCE ({role_short} | {c_op}{t_cnt} ⇒{j_res})"
             else:
                 type_display = str(z_type)
             item_type = QtWidgets.QTableWidgetItem(type_display)
@@ -1521,9 +1541,14 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
         c_op = str(z.get('count_operator') or '<').strip()
         idx_op = self.combo_count_operator.findData(c_op)
-        self.combo_count_operator.setCurrentIndex(idx_op if idx_op >= 0 else 2)
+        self.combo_count_operator.setCurrentIndex(idx_op if idx_op >= 0 else 3)
 
         self.spin_min_count.setValue(int(z.get('target_count', z.get('min_count', 1))))
+
+        # Phán định (Đánh giá NG / Đánh giá OK)
+        j_res = str(z.get('condition_true_result') or 'NG').strip().upper()
+        idx_j = self.combo_judgment.findData(j_res)
+        self.combo_judgment.setCurrentIndex(idx_j if idx_j >= 0 else 0)
 
         # Follow Label
         is_follow = bool(z.get('follow_label_enabled', False))
@@ -1759,18 +1784,21 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             self.combo_target_role.setEnabled(False)
             self.combo_count_operator.setEnabled(False)
             self.spin_min_count.setEnabled(False)
+            self.combo_judgment.setEnabled(True)
         elif idx == 1:  # EXCLUSION
             self.combo_position_mode.setEnabled(False)
             self.combo_exclusion_scope.setEnabled(True)
             self.combo_target_role.setEnabled(False)
             self.combo_count_operator.setEnabled(False)
             self.spin_min_count.setEnabled(False)
+            self.combo_judgment.setEnabled(False)
         else:  # PRESENCE
             self.combo_position_mode.setEnabled(False)
             self.combo_exclusion_scope.setEnabled(False)
             self.combo_target_role.setEnabled(True)
             self.combo_count_operator.setEnabled(True)
             self.spin_min_count.setEnabled(True)
+            self.combo_judgment.setEnabled(True)
 
     def _update_zone_hint(self, idx: int):
         is_follow = self.chk_follow_label.isChecked()
@@ -1784,19 +1812,22 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             )
             return
 
+        j_res = str(self.combo_judgment.currentData() or 'NG').strip().upper()
+        j_hit_txt = "<b>OK</b>, ngược lại ⇒ <b>NG</b>" if j_res == 'OK' else "<b>NG</b>, ngược lại ⇒ <b>OK</b>"
+
         if idx == 0:  # INSPECTION
             pos_mode = self.combo_position_mode.currentData() or 'CENTER'
             pos_desc_map = {
-                'CENTER': "khi <b>tâm (Center X, Center Y)</b> của nhãn nằm trong vùng ROI sẽ báo <b>NG</b>",
-                'EDGE': "chỉ cần <b>bất kỳ cạnh nào</b> của khung nhãn nằm trong vùng ROI sẽ báo <b>NG</b>, ngoài ROI là <b>OK</b>",
-                'EDGE_LEFT': "chỉ cần <b>cạnh trái (X_MIN)</b> của khung nhãn nằm trong vùng ROI sẽ báo <b>NG</b>, ngoài ROI là <b>OK</b>",
-                'EDGE_RIGHT': "chỉ cần <b>cạnh phải (X_MAX)</b> của khung nhãn nằm trong vùng ROI sẽ báo <b>NG</b>, ngoài ROI là <b>OK</b>",
-                'EDGE_TOP': "chỉ cần <b>cạnh trên (Y_MIN)</b> của khung nhãn nằm trong vùng ROI sẽ báo <b>NG</b>, ngoài ROI là <b>OK</b>",
-                'EDGE_BOTTOM': "chỉ cần <b>cạnh dưới (Y_MAX)</b> của khung nhãn nằm trong vùng ROI sẽ báo <b>NG</b>, ngoài ROI là <b>OK</b>",
+                'CENTER': f"khi <b>tâm (Center X, Center Y)</b> của nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
+                'EDGE': f"khi <b>bất kỳ cạnh nào</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
+                'EDGE_LEFT': f"khi <b>cạnh trái (X_MIN)</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
+                'EDGE_RIGHT': f"khi <b>cạnh phải (X_MAX)</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
+                'EDGE_TOP': f"khi <b>cạnh trên (Y_MIN)</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
+                'EDGE_BOTTOM': f"khi <b>cạnh dưới (Y_MAX)</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
             }
             pos_desc = pos_desc_map.get(pos_mode, pos_desc_map['CENTER'])
             self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #10b981; color: #334155; padding: 6px 8px; font-size: 10pt;")
-            self.lbl_zone_hint.setText(f"👉 <b>🟢 Vùng Kiểm Tra Lỗi (Inspection){anchor_text}:</b> Đối tượng áp dụng {pos_desc}.")
+            self.lbl_zone_hint.setText(f"👉 <b>🟢 Vùng Kiểm Tra (Inspection){anchor_text}:</b> Đối tượng áp dụng {pos_desc}.")
         elif idx == 1:  # EXCLUSION
             ex_scope = self.combo_exclusion_scope.currentData() or 'INSIDE'
             if ex_scope == 'OUTSIDE':
@@ -1820,6 +1851,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             role_label = "Nhãn lỗi (NG)" if t_role == 'NG_LABEL' else "Nhãn đạt (OK)"
             op_text_map = {
                 '!=': f"khác <b>{t_cnt}</b> (!= {t_cnt})",
+                '==': f"bằng <b>{t_cnt}</b> (== {t_cnt})",
                 '>':  f"lớn hơn <b>{t_cnt}</b> (> {t_cnt})",
                 '<':  f"bé hơn <b>{t_cnt}</b> (< {t_cnt})",
                 '>=': f"lớn hơn hoặc bằng <b>{t_cnt}</b> (>= {t_cnt})",
@@ -1829,7 +1861,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #3b82f6; color: #334155; padding: 6px 8px; font-size: 10pt;")
             self.lbl_zone_hint.setText(
                 f"👉 <b>🔵 Vùng Đếm & Hiện Diện (Presence){anchor_text}:</b> "
-                f"[{role_label}] Nếu số lượng <b>'{lbl_txt}'</b> trong vùng ROI {op_desc} ⇒ <b>NG</b>, ngược lại ⇒ <b>OK</b>."
+                f"[{role_label}] Nếu số lượng <b>'{lbl_txt}'</b> trong vùng ROI {op_desc} ⇒ {j_hit_txt}."
             )
 
     def _on_zone_type_changed(self, idx: int):
@@ -1870,6 +1902,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             cnt_val = self.spin_min_count.value()
             z['min_count'] = cnt_val
             z['target_count'] = cnt_val
+            z['condition_true_result'] = str(self.combo_judgment.currentData() or 'NG').strip().upper()
 
             z['follow_label_enabled'] = self.chk_follow_label.isChecked()
             z['anchor_label'] = self.combo_anchor_label.currentText().strip()

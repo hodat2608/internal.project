@@ -184,11 +184,13 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
         self.spin_min_ng_shots = QtWidgets.QSpinBox()
         self.spin_min_ng_shots.setRange(1, max(1, self.spin_cycle_shots.value()))
         self.spin_min_ng_shots.setValue(2)
-        layout_rule.addRow("Ngưỡng số ảnh NG tối thiểu:", self.spin_min_ng_shots)
+        self.spin_min_ng_shots.valueChanged.connect(lambda _v: self._update_rule_hint())
+        layout_rule.addRow("Ngưỡng số ảnh xuất hiện tối thiểu:", self.spin_min_ng_shots)
 
         # Sub-widget: Specific Shots input
         self.txt_specific_shots = QtWidgets.QLineEdit()
-        self.txt_specific_shots.setPlaceholderText("Ví dụ: 1, 2 (Shot 1 VÀ Shot 2 đều NG)")
+        self.txt_specific_shots.setPlaceholderText("Ví dụ: 1, 2 (Shot 1 VÀ Shot 2 đều xuất hiện nhãn)")
+        self.txt_specific_shots.textChanged.connect(lambda _t: self._update_rule_hint())
         layout_rule.addRow("Shot chỉ định:", self.txt_specific_shots)
 
         # Sub-widget: Participating Shots input
@@ -196,6 +198,18 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
         self.txt_participating_shots.setPlaceholderText("Trống = Mọi Shot (1..N) / Ví dụ: 1, 2")
         self.txt_participating_shots.setToolTip("Chỉ định các Shot (tương ứng với Model xử lý shot đó) tham gia kiểm tra. Để trống để kiểm tra tất cả các Model trong chu kỳ.")
         layout_rule.addRow("Áp dụng cho Shot (Model):", self.txt_participating_shots)
+
+        # Phán định: Đánh giá NG / Đánh giá OK
+        self.combo_judgment = QtWidgets.QComboBox()
+        self.combo_judgment.addItem("🔴 Đánh giá NG (Đạt điều kiện chu kỳ ⇒ NG)", "NG")
+        self.combo_judgment.addItem("🟢 Đánh giá OK (Đạt điều kiện chu kỳ ⇒ OK)", "OK")
+        self.combo_judgment.setToolTip(
+            "Tùy chỉnh kết quả phán định khi điều kiện đa shot thỏa mãn:\n"
+            "- Đánh giá NG: Đạt điều kiện (VD: xuất hiện >= K ảnh) ⇒ NG, ngược lại ⇒ OK (mặc định).\n"
+            "- Đánh giá OK: Đạt điều kiện (VD: xuất hiện >= K ảnh) ⇒ OK, ngược lại (hết chu kỳ không đạt) ⇒ NG."
+        )
+        self.combo_judgment.currentIndexChanged.connect(lambda _i: self._update_rule_hint())
+        layout_rule.addRow("Phán định:", self.combo_judgment)
 
         # Hướng dẫn quy tắc trực quan
         self.lbl_rule_hint = QtWidgets.QLabel()
@@ -350,7 +364,11 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
         self.spin_min_ng_shots.setValue(min_ng)
         self.txt_specific_shots.setText(str(self.rule_data.get('specific_shots', '') or ''))
         self.txt_participating_shots.setText(str(self.rule_data.get('participating_shots', '') or ''))
+        j_res = str(self.rule_data.get('condition_true_result') or 'NG').strip().upper()
+        idx_j = self.combo_judgment.findData(j_res)
+        self.combo_judgment.setCurrentIndex(idx_j if idx_j >= 0 else 0)
         self.txt_description.setText(str(self.rule_data.get('description', '') or ''))
+        self._update_rule_hint()
 
     def _on_cycle_shots_changed(self, val: int):
         self.spin_min_ng_shots.setMaximum(val)
@@ -372,25 +390,28 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
         idx = self.combo_agg_mode.currentIndex()
         cycle = self.spin_cycle_shots.value()
         lbl = self.combo_target_label.currentText().strip() or "nhãn"
+        j_res = str(self.combo_judgment.currentData() or 'NG').strip().upper()
+        hit_str = "<b>OK</b>" if j_res == 'OK' else "<b>NG</b>"
+        miss_str = "<b>NG</b>" if j_res == 'OK' else "<b>OK</b>"
 
         if idx == 0:
             k = self.spin_min_ng_shots.value()
             self.lbl_rule_hint.setText(
-                f"👉 <b>Quy tắc Ngưỡng:</b> Trong chu kỳ <b>{cycle} ảnh</b>, chỉ khi <b>{lbl}</b> "
-                f"xuất hiện trong <b>≥ {k} ảnh</b> thì sản phẩm mới bị phán định <b>NG</b>.<br>"
-                f"Nếu chỉ xuất hiện &lt; {k} ảnh (ví dụ 1 ảnh nhiễu) thì hệ thống <b>vẫn đánh giá OK</b>."
+                f"👉 <b>Quy tắc Ngưỡng:</b> Trong chu kỳ <b>{cycle} ảnh</b>, khi <b>{lbl}</b> "
+                f"xuất hiện trong <b>≥ {k} ảnh</b> ⇒ sản phẩm được phán định {hit_str}.<br>"
+                f"Ngược lại (xuất hiện &lt; {k} ảnh trong chu kỳ) ⇒ hệ thống đánh giá {miss_str}."
             )
         elif idx == 1:
             shots_str = self.txt_specific_shots.text().strip() or "1, 2"
             self.lbl_rule_hint.setText(
-                f"👉 <b>Quy tắc Chỉ Định:</b> Sản phẩm chỉ bị phán định <b>NG</b> khi đồng thời các shot "
-                f"<b>[{shots_str}]</b> đều xuất hiện lỗi <b>{lbl}</b>. Các tổ hợp khác coi như OK."
+                f"👉 <b>Quy tắc Chỉ Định:</b> Khi đồng thời các shot <b>[{shots_str}]</b> đều xuất hiện "
+                f"<b>{lbl}</b> ⇒ phán định {hit_str}. Các trường hợp khác ⇒ {miss_str}."
             )
         else:
             k = self.spin_min_ng_shots.value()
             self.lbl_rule_hint.setText(
-                f"👉 <b>Quy tắc Liền Kề:</b> Sản phẩm chỉ bị phán định <b>NG</b> khi xuất hiện lỗi <b>{lbl}</b> "
-                f"trong <b>≥ {k} shot liên tiếp nhau</b> trong chu kỳ {cycle} ảnh."
+                f"👉 <b>Quy tắc Liền Kề:</b> Khi <b>{lbl}</b> xuất hiện trong <b>≥ {k} shot liên tiếp nhau</b> "
+                f"trong chu kỳ {cycle} ảnh ⇒ phán định {hit_str}. Ngược lại ⇒ {miss_str}."
             )
 
     def _on_save_config(self):
@@ -440,6 +461,7 @@ class MultiShotAggregationDialog(QtWidgets.QDialog):
             'min_ng_shots': self.spin_min_ng_shots.value(),
             'specific_shots': self.txt_specific_shots.text().strip(),
             'participating_shots': self.txt_participating_shots.text().strip(),
+            'condition_true_result': str(self.combo_judgment.currentData() or 'NG').strip().upper(),
             'roi_enabled': 0,
             'roi_mode': 'IN_BOUNDS',
             'roi_boxes': '',

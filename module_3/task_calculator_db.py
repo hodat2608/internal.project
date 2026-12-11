@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS task_calculator (
     value_state     INT DEFAULT 1,
     value_bit_on    INT DEFAULT 1,
     value_bit_off   INT DEFAULT 0,
+    mm_per_pixel    DOUBLE NOT NULL DEFAULT 0.2645833,
+    dpi             INT NOT NULL DEFAULT 96,
+    display_unit    VARCHAR(10) NOT NULL DEFAULT 'px',
+    show_overlay_text TINYINT(1) NOT NULL DEFAULT 1,
     datetime        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (camera_id) REFERENCES NUMS_CAMERA(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -73,6 +77,7 @@ CREATE TABLE IF NOT EXISTS task_multishot_rules (
     min_ng_shots        INT NOT NULL DEFAULT 2,
     specific_shots      VARCHAR(255) DEFAULT '',
     participating_shots VARCHAR(255) DEFAULT '',
+    condition_true_result VARCHAR(10) NOT NULL DEFAULT 'NG',
     roi_enabled         TINYINT(1) NOT NULL DEFAULT 0,
     roi_mode            VARCHAR(50) NOT NULL DEFAULT 'IN_BOUNDS',
     roi_boxes           TEXT,
@@ -302,6 +307,30 @@ def ensure_task_calculator_tables(cursor, connection) -> bool:
             except Exception:
                 pass
 
+            # 9. Kiểm tra và migrate tự động cột condition_true_result (Phán định NG/OK) trong task_multishot_rules
+            try:
+                cur.execute("SHOW COLUMNS FROM task_multishot_rules LIKE 'condition_true_result'")
+                if not cur.fetchone():
+                    _log.info("Migrating task_multishot_rules: thêm cột condition_true_result")
+                    cur.execute("ALTER TABLE task_multishot_rules ADD COLUMN condition_true_result VARCHAR(10) NOT NULL DEFAULT 'NG' AFTER participating_shots")
+            except Exception:
+                pass
+
+            # 10. Kiểm tra và migrate tự động các cột quy đổi đơn vị & hiển thị text đo trong task_calculator
+            for col_name, col_ddl in (
+                ('mm_per_pixel',      "ALTER TABLE task_calculator ADD COLUMN mm_per_pixel DOUBLE NOT NULL DEFAULT 0.2645833 AFTER value_bit_off"),
+                ('dpi',               "ALTER TABLE task_calculator ADD COLUMN dpi INT NOT NULL DEFAULT 96 AFTER mm_per_pixel"),
+                ('display_unit',      "ALTER TABLE task_calculator ADD COLUMN display_unit VARCHAR(10) NOT NULL DEFAULT 'px' AFTER dpi"),
+                ('show_overlay_text', "ALTER TABLE task_calculator ADD COLUMN show_overlay_text TINYINT(1) NOT NULL DEFAULT 1 AFTER display_unit"),
+            ):
+                try:
+                    cur.execute(f"SHOW COLUMNS FROM task_calculator LIKE '{col_name}'")
+                    if not cur.fetchone():
+                        _log.info("Migrating task_calculator: thêm cột %s", col_name)
+                        cur.execute(col_ddl)
+                except Exception:
+                    pass
+
             safe_commit(connection)
             if db_name:
                 _ensured_databases.add(db_name)
@@ -333,13 +362,16 @@ def get_tasks_by_camera(cursor, camera_id: int, model_id: Optional[int] = None) 
 
                 cur = get_active_cursor(cursor)
                 has_val_state = True
+                has_unit_cols = True
+                has_overlay_col = True
                 try:
                     if m_id is not None:
                         query = """
                             SELECT t.id, t.camera_id, t.model_id, t.task_name, t.task_type, t.logic_mode, 
                                    t.action_on_fail, t.enabled, t.assign_register, t.value_bit_on, 
                                    t.value_bit_off, t.datetime,
-                                   COUNT(r.id) AS rule_count, t.value_state
+                                   COUNT(r.id) AS rule_count, t.value_state,
+                                   t.mm_per_pixel, t.dpi, t.display_unit, t.show_overlay_text
                             FROM task_calculator t
                             LEFT JOIN task_calculator_rules r ON t.id = r.task_id
                             WHERE t.camera_id = %s AND (t.model_id = %s OR t.task_type = 'MULTI_SHOT_AGGREGATION' OR t.model_id = 0)
@@ -352,7 +384,8 @@ def get_tasks_by_camera(cursor, camera_id: int, model_id: Optional[int] = None) 
                             SELECT t.id, t.camera_id, t.model_id, t.task_name, t.task_type, t.logic_mode, 
                                    t.action_on_fail, t.enabled, t.assign_register, t.value_bit_on, 
                                    t.value_bit_off, t.datetime,
-                                   COUNT(r.id) AS rule_count, t.value_state
+                                   COUNT(r.id) AS rule_count, t.value_state,
+                                   t.mm_per_pixel, t.dpi, t.display_unit, t.show_overlay_text
                             FROM task_calculator t
                             LEFT JOIN task_calculator_rules r ON t.id = r.task_id
                             WHERE t.camera_id = %s
@@ -361,39 +394,105 @@ def get_tasks_by_camera(cursor, camera_id: int, model_id: Optional[int] = None) 
                         """
                         cur.execute(query, (c_id,))
                 except Exception:
-                    has_val_state = False
-                    if m_id is not None:
-                        query = """
-                            SELECT t.id, t.camera_id, t.model_id, t.task_name, t.task_type, t.logic_mode, 
-                                   t.action_on_fail, t.enabled, t.assign_register, t.value_bit_on, 
-                                   t.value_bit_off, t.datetime,
-                                   COUNT(r.id) AS rule_count
-                            FROM task_calculator t
-                            LEFT JOIN task_calculator_rules r ON t.id = r.task_id
-                            WHERE t.camera_id = %s AND (t.model_id = %s OR t.task_type = 'MULTI_SHOT_AGGREGATION' OR t.model_id = 0)
-                            GROUP BY t.id
-                            ORDER BY t.id ASC
-                        """
-                        cur.execute(query, (c_id, m_id))
-                    else:
-                        query = """
-                            SELECT t.id, t.camera_id, t.model_id, t.task_name, t.task_type, t.logic_mode, 
-                                   t.action_on_fail, t.enabled, t.assign_register, t.value_bit_on, 
-                                   t.value_bit_off, t.datetime,
-                                   COUNT(r.id) AS rule_count
-                            FROM task_calculator t
-                            LEFT JOIN task_calculator_rules r ON t.id = r.task_id
-                            WHERE t.camera_id = %s
-                            GROUP BY t.id
-                            ORDER BY t.id ASC
-                        """
-                        cur.execute(query, (c_id,))
+                    has_overlay_col = False
+                    try:
+                        if m_id is not None:
+                            query = """
+                                SELECT t.id, t.camera_id, t.model_id, t.task_name, t.task_type, t.logic_mode, 
+                                       t.action_on_fail, t.enabled, t.assign_register, t.value_bit_on, 
+                                       t.value_bit_off, t.datetime,
+                                       COUNT(r.id) AS rule_count, t.value_state,
+                                       t.mm_per_pixel, t.dpi, t.display_unit
+                                FROM task_calculator t
+                                LEFT JOIN task_calculator_rules r ON t.id = r.task_id
+                                WHERE t.camera_id = %s AND (t.model_id = %s OR t.task_type = 'MULTI_SHOT_AGGREGATION' OR t.model_id = 0)
+                                GROUP BY t.id
+                                ORDER BY t.id ASC
+                            """
+                            cur.execute(query, (c_id, m_id))
+                        else:
+                            query = """
+                                SELECT t.id, t.camera_id, t.model_id, t.task_name, t.task_type, t.logic_mode, 
+                                       t.action_on_fail, t.enabled, t.assign_register, t.value_bit_on, 
+                                       t.value_bit_off, t.datetime,
+                                       COUNT(r.id) AS rule_count, t.value_state,
+                                       t.mm_per_pixel, t.dpi, t.display_unit
+                                FROM task_calculator t
+                                LEFT JOIN task_calculator_rules r ON t.id = r.task_id
+                                WHERE t.camera_id = %s
+                                GROUP BY t.id
+                                ORDER BY t.id ASC
+                            """
+                            cur.execute(query, (c_id,))
+                    except Exception:
+                        has_unit_cols = False
+                        try:
+                            if m_id is not None:
+                                query = """
+                                    SELECT t.id, t.camera_id, t.model_id, t.task_name, t.task_type, t.logic_mode, 
+                                           t.action_on_fail, t.enabled, t.assign_register, t.value_bit_on, 
+                                           t.value_bit_off, t.datetime,
+                                           COUNT(r.id) AS rule_count, t.value_state
+                                    FROM task_calculator t
+                                    LEFT JOIN task_calculator_rules r ON t.id = r.task_id
+                                    WHERE t.camera_id = %s AND (t.model_id = %s OR t.task_type = 'MULTI_SHOT_AGGREGATION' OR t.model_id = 0)
+                                    GROUP BY t.id
+                                    ORDER BY t.id ASC
+                                """
+                                cur.execute(query, (c_id, m_id))
+                            else:
+                                query = """
+                                    SELECT t.id, t.camera_id, t.model_id, t.task_name, t.task_type, t.logic_mode, 
+                                           t.action_on_fail, t.enabled, t.assign_register, t.value_bit_on, 
+                                           t.value_bit_off, t.datetime,
+                                           COUNT(r.id) AS rule_count, t.value_state
+                                    FROM task_calculator t
+                                    LEFT JOIN task_calculator_rules r ON t.id = r.task_id
+                                    WHERE t.camera_id = %s
+                                    GROUP BY t.id
+                                    ORDER BY t.id ASC
+                                """
+                                cur.execute(query, (c_id,))
+                        except Exception:
+                            has_val_state = False
+                            if m_id is not None:
+                                query = """
+                                    SELECT t.id, t.camera_id, t.model_id, t.task_name, t.task_type, t.logic_mode, 
+                                           t.action_on_fail, t.enabled, t.assign_register, t.value_bit_on, 
+                                           t.value_bit_off, t.datetime,
+                                           COUNT(r.id) AS rule_count
+                                    FROM task_calculator t
+                                    LEFT JOIN task_calculator_rules r ON t.id = r.task_id
+                                    WHERE t.camera_id = %s AND (t.model_id = %s OR t.task_type = 'MULTI_SHOT_AGGREGATION' OR t.model_id = 0)
+                                    GROUP BY t.id
+                                    ORDER BY t.id ASC
+                                """
+                                cur.execute(query, (c_id, m_id))
+                            else:
+                                query = """
+                                    SELECT t.id, t.camera_id, t.model_id, t.task_name, t.task_type, t.logic_mode, 
+                                           t.action_on_fail, t.enabled, t.assign_register, t.value_bit_on, 
+                                           t.value_bit_off, t.datetime,
+                                           COUNT(r.id) AS rule_count
+                                    FROM task_calculator t
+                                    LEFT JOIN task_calculator_rules r ON t.id = r.task_id
+                                    WHERE t.camera_id = %s
+                                    GROUP BY t.id
+                                    ORDER BY t.id ASC
+                                """
+                                cur.execute(query, (c_id,))
                 rows = cur.fetchall()
                 tasks = []
                 for r in rows:
                     v_state = r[13] if (has_val_state and len(r) > 13 and r[13] is not None) else 1
                     v_on = r[9] if r[9] is not None else 1
                     v_off = r[10] if r[10] is not None else 0
+                    mm_per_px = float(r[14]) if (has_unit_cols and len(r) > 14 and r[14] is not None and float(r[14]) > 0) else 0.2645833
+                    dpi_val = int(r[15]) if (has_unit_cols and len(r) > 15 and r[15] is not None and int(r[15]) > 0) else 96
+                    disp_unit = str(r[16] or 'px').strip().lower() if (has_unit_cols and len(r) > 16 and r[16]) else 'px'
+                    if disp_unit not in ('px', 'mm'):
+                        disp_unit = 'px'
+                    show_ov_txt = bool(r[17]) if (has_overlay_col and len(r) > 17 and r[17] is not None) else True
                     t_item = {
                         'id': r[0],
                         'camera_id': r[1],
@@ -412,6 +511,10 @@ def get_tasks_by_camera(cursor, camera_id: int, model_id: Optional[int] = None) 
                         'value_bit_off': v_off,
                         'value_ng': v_off,
                         'Value_NG': v_off,
+                        'mm_per_pixel': mm_per_px,
+                        'dpi': dpi_val,
+                        'display_unit': disp_unit,
+                        'show_overlay_text': show_ov_txt,
                         'datetime': r[11],
                         'rule_count': r[12]
                     }
@@ -423,6 +526,32 @@ def get_tasks_by_camera(cursor, camera_id: int, model_id: Optional[int] = None) 
                         roi_rule = get_roi_rule(cur, t_item['id'])
                         t_item['roi_rule'] = roi_rule
                         t_item['rule_count'] = len(roi_rule.get('zones', [])) if (roi_rule and isinstance(roi_rule.get('zones'), list)) else 0
+                    elif t_item.get('task_type') == 'OBB_INSPECTION':
+                        try:
+                            from module_3.obb_task_db import get_obb_rule
+                            obb_rule = get_obb_rule(cur, t_item['id'])
+                            t_item['obb_rule'] = obb_rule
+                            t_item['rule_count'] = (
+                                len(obb_rule.get('angle_rules', []))
+                                + len(obb_rule.get('relation_rules', []))
+                                + len(obb_rule.get('roi_zones', []))
+                            ) if isinstance(obb_rule, dict) else 0
+                        except Exception:
+                            t_item['obb_rule'] = {}
+                            t_item['rule_count'] = 0
+                    elif t_item.get('task_type') == 'SEG_INSPECTION':
+                        try:
+                            from module_3.seg_task_db import get_seg_rule
+                            seg_rule = get_seg_rule(cur, t_item['id'])
+                            t_item['seg_rule'] = seg_rule
+                            t_item['rule_count'] = (
+                                len(seg_rule.get('area_rules', []))
+                                + len(seg_rule.get('relation_rules', []))
+                                + len(seg_rule.get('roi_zones', []))
+                            ) if isinstance(seg_rule, dict) else 0
+                        except Exception:
+                            t_item['seg_rule'] = {}
+                            t_item['rule_count'] = 0
                     tasks.append(t_item)
                 return tasks
             except Exception as e:
@@ -448,25 +577,51 @@ def get_task_by_id(cursor, task_id: int) -> Optional[Dict[str, Any]]:
         for attempt in range(2):
             try:
                 has_val_state = True
+                has_unit_cols = True
+                has_overlay_col = True
                 try:
                     query = """
                         SELECT id, camera_id, model_id, task_name, task_type, logic_mode, 
                                action_on_fail, enabled, assign_register, value_bit_on, 
-                               value_bit_off, datetime, value_state
+                               value_bit_off, datetime, value_state,
+                               mm_per_pixel, dpi, display_unit, show_overlay_text
                         FROM task_calculator
                         WHERE id = %s
                     """
                     cur.execute(query, (task_id,))
                 except Exception:
-                    query = """
-                        SELECT id, camera_id, model_id, task_name, task_type, logic_mode, 
-                               action_on_fail, enabled, assign_register, value_bit_on, 
-                               value_bit_off, datetime
-                        FROM task_calculator
-                        WHERE id = %s
-                    """
-                    cur.execute(query, (task_id,))
-                    has_val_state = False
+                    has_overlay_col = False
+                    try:
+                        query = """
+                            SELECT id, camera_id, model_id, task_name, task_type, logic_mode, 
+                                   action_on_fail, enabled, assign_register, value_bit_on, 
+                                   value_bit_off, datetime, value_state,
+                                   mm_per_pixel, dpi, display_unit
+                            FROM task_calculator
+                            WHERE id = %s
+                        """
+                        cur.execute(query, (task_id,))
+                    except Exception:
+                        has_unit_cols = False
+                        try:
+                            query = """
+                                SELECT id, camera_id, model_id, task_name, task_type, logic_mode, 
+                                       action_on_fail, enabled, assign_register, value_bit_on, 
+                                       value_bit_off, datetime, value_state
+                                FROM task_calculator
+                                WHERE id = %s
+                            """
+                            cur.execute(query, (task_id,))
+                        except Exception:
+                            query = """
+                                SELECT id, camera_id, model_id, task_name, task_type, logic_mode, 
+                                       action_on_fail, enabled, assign_register, value_bit_on, 
+                                       value_bit_off, datetime
+                                FROM task_calculator
+                                WHERE id = %s
+                            """
+                            cur.execute(query, (task_id,))
+                            has_val_state = False
 
                 r = cur.fetchone()
                 if not r:
@@ -474,6 +629,12 @@ def get_task_by_id(cursor, task_id: int) -> Optional[Dict[str, Any]]:
                 v_state = r[12] if (has_val_state and len(r) > 12 and r[12] is not None) else 1
                 v_on = r[9] if r[9] is not None else 1
                 v_off = r[10] if r[10] is not None else 0
+                mm_per_px = float(r[13]) if (has_unit_cols and len(r) > 13 and r[13] is not None and float(r[13]) > 0) else 0.2645833
+                dpi_val = int(r[14]) if (has_unit_cols and len(r) > 14 and r[14] is not None and int(r[14]) > 0) else 96
+                disp_unit = str(r[15] or 'px').strip().lower() if (has_unit_cols and len(r) > 15 and r[15]) else 'px'
+                if disp_unit not in ('px', 'mm'):
+                    disp_unit = 'px'
+                show_ov_txt = bool(r[16]) if (has_overlay_col and len(r) > 16 and r[16] is not None) else True
                 res_task = {
                     'id': r[0],
                     'camera_id': r[1],
@@ -492,12 +653,28 @@ def get_task_by_id(cursor, task_id: int) -> Optional[Dict[str, Any]]:
                     'value_bit_off': v_off,
                     'value_ng': v_off,
                     'Value_NG': v_off,
+                    'mm_per_pixel': mm_per_px,
+                    'dpi': dpi_val,
+                    'display_unit': disp_unit,
+                    'show_overlay_text': show_ov_txt,
                     'datetime': r[11]
                 }
                 if res_task.get('task_type') == 'MULTI_SHOT_AGGREGATION':
                     res_task['multishot_rule'] = get_multishot_rule(cur, task_id)
                 elif res_task.get('task_type') == 'ROI_ZONE_INSPECTION':
                     res_task['roi_rule'] = get_roi_rule(cur, task_id)
+                elif res_task.get('task_type') == 'OBB_INSPECTION':
+                    try:
+                        from module_3.obb_task_db import get_obb_rule
+                        res_task['obb_rule'] = get_obb_rule(cur, task_id)
+                    except Exception:
+                        res_task['obb_rule'] = {}
+                elif res_task.get('task_type') == 'SEG_INSPECTION':
+                    try:
+                        from module_3.seg_task_db import get_seg_rule
+                        res_task['seg_rule'] = get_seg_rule(cur, task_id)
+                    except Exception:
+                        res_task['seg_rule'] = {}
                 return res_task
             except Exception as e:
                 if attempt == 0:
@@ -616,13 +793,42 @@ def save_task_and_rules(cursor, connection, task_data: Dict[str, Any], rules: Li
             val_state = int(task_data.get('value_state', task_data.get('Value_State', 1)))
             value_bit_on = int(task_data.get('value_bit_on', task_data.get('value_ok', task_data.get('Value_OK', 1))))
             value_bit_off = int(task_data.get('value_bit_off', task_data.get('value_ng', task_data.get('Value_NG', 0))))
+            try:
+                mm_per_pixel = float(task_data.get('mm_per_pixel', 0.2645833) or 0.2645833)
+                if mm_per_pixel <= 0:
+                    mm_per_pixel = 0.2645833
+            except (ValueError, TypeError):
+                mm_per_pixel = 0.2645833
+            try:
+                dpi = int(task_data.get('dpi', 96) or 96)
+                if dpi <= 0:
+                    dpi = 96
+            except (ValueError, TypeError):
+                dpi = 96
+            display_unit = str(task_data.get('display_unit') or 'px').strip().lower()
+            if display_unit not in ('px', 'mm'):
+                display_unit = 'px'
+            show_overlay_text = 1 if task_data.get('show_overlay_text', True) else 0
 
-            # Đảm bảo cột value_state tồn tại
+            # Đảm bảo cột value_state, 3 cột quy đổi đơn vị & cột show_overlay_text tồn tại
             cur.execute("SHOW COLUMNS FROM task_calculator LIKE 'value_state'")
             if not cur.fetchone():
                 cur.execute("SHOW COLUMNS FROM task_calculator LIKE 'Value_State'")
                 if not cur.fetchone():
                     cur.execute("ALTER TABLE task_calculator ADD COLUMN value_state INT DEFAULT 1 AFTER assign_register")
+
+            for col_name, col_ddl in (
+                ('mm_per_pixel',      "ALTER TABLE task_calculator ADD COLUMN mm_per_pixel DOUBLE NOT NULL DEFAULT 0.2645833 AFTER value_bit_off"),
+                ('dpi',               "ALTER TABLE task_calculator ADD COLUMN dpi INT NOT NULL DEFAULT 96 AFTER mm_per_pixel"),
+                ('display_unit',      "ALTER TABLE task_calculator ADD COLUMN display_unit VARCHAR(10) NOT NULL DEFAULT 'px' AFTER dpi"),
+                ('show_overlay_text', "ALTER TABLE task_calculator ADD COLUMN show_overlay_text TINYINT(1) NOT NULL DEFAULT 1 AFTER display_unit"),
+            ):
+                try:
+                    cur.execute(f"SHOW COLUMNS FROM task_calculator LIKE '{col_name}'")
+                    if not cur.fetchone():
+                        cur.execute(col_ddl)
+                except Exception:
+                    pass
 
             if task_id:
                 # Update Task
@@ -630,10 +836,12 @@ def save_task_and_rules(cursor, connection, task_data: Dict[str, Any], rules: Li
                     UPDATE task_calculator
                     SET task_name = %s, task_type = %s, logic_mode = %s, action_on_fail = %s,
                         enabled = %s, assign_register = %s, value_state = %s, value_bit_on = %s, value_bit_off = %s,
+                        mm_per_pixel = %s, dpi = %s, display_unit = %s, show_overlay_text = %s,
                         model_id = %s
                     WHERE id = %s AND camera_id = %s
                 """, (task_name, task_type, logic_mode, action_on_fail, enabled,
-                      assign_register, val_state, value_bit_on, value_bit_off, model_id, task_id, camera_id))
+                      assign_register, val_state, value_bit_on, value_bit_off,
+                      mm_per_pixel, dpi, display_unit, show_overlay_text, model_id, task_id, camera_id))
                 
                 # Xóa các rules cũ để ghi lại danh sách mới
                 cur.execute("DELETE FROM task_calculator_rules WHERE task_id = %s", (task_id,))
@@ -642,10 +850,12 @@ def save_task_and_rules(cursor, connection, task_data: Dict[str, Any], rules: Li
                 cur.execute("""
                     INSERT INTO task_calculator
                     (camera_id, model_id, task_name, task_type, logic_mode, action_on_fail, enabled,
-                     assign_register, value_state, value_bit_on, value_bit_off)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     assign_register, value_state, value_bit_on, value_bit_off,
+                     mm_per_pixel, dpi, display_unit, show_overlay_text)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """, (camera_id, model_id, task_name, task_type, logic_mode, action_on_fail, enabled,
-                      assign_register, val_state, value_bit_on, value_bit_off))
+                      assign_register, val_state, value_bit_on, value_bit_off,
+                      mm_per_pixel, dpi, display_unit, show_overlay_text))
                 task_id = cur.lastrowid
 
             # Đảm bảo cột instance_scope tồn tại
@@ -716,25 +926,38 @@ def get_multishot_rule(cursor, task_id: int) -> Optional[Dict[str, Any]]:
                     cur.execute("""
                         SELECT id, task_id, target_label, cycle_shots, aggregation_mode,
                                min_ng_shots, specific_shots, roi_enabled, roi_mode, roi_boxes,
-                               timeout_reset_sec, description, participating_shots
+                               timeout_reset_sec, description, participating_shots, condition_true_result
                         FROM task_multishot_rules
                         WHERE task_id = %s
                         LIMIT 1
                     """, (task_id,))
                 except Exception:
-                    cur.execute("""
-                        SELECT id, task_id, target_label, cycle_shots, aggregation_mode,
-                               min_ng_shots, specific_shots, roi_enabled, roi_mode, roi_boxes,
-                               timeout_reset_sec, description
-                        FROM task_multishot_rules
-                        WHERE task_id = %s
-                        LIMIT 1
-                    """, (task_id,))
+                    try:
+                        cur.execute("""
+                            SELECT id, task_id, target_label, cycle_shots, aggregation_mode,
+                                   min_ng_shots, specific_shots, roi_enabled, roi_mode, roi_boxes,
+                                   timeout_reset_sec, description, participating_shots
+                            FROM task_multishot_rules
+                            WHERE task_id = %s
+                            LIMIT 1
+                        """, (task_id,))
+                    except Exception:
+                        cur.execute("""
+                            SELECT id, task_id, target_label, cycle_shots, aggregation_mode,
+                                   min_ng_shots, specific_shots, roi_enabled, roi_mode, roi_boxes,
+                                   timeout_reset_sec, description
+                            FROM task_multishot_rules
+                            WHERE task_id = %s
+                            LIMIT 1
+                        """, (task_id,))
                 r = cur.fetchone()
                 if not r:
                     return None
                 desc = [d[0] for d in cur.description] if cur.description else []
                 res = dict(zip(desc, r))
+                cond_res = str(res.get('condition_true_result') or 'NG').strip().upper()
+                if cond_res not in ('OK', 'NG'):
+                    cond_res = 'NG'
                 return {
                     'id': res.get('id'),
                     'task_id': res.get('task_id'),
@@ -744,6 +967,7 @@ def get_multishot_rule(cursor, task_id: int) -> Optional[Dict[str, Any]]:
                     'min_ng_shots': int(res.get('min_ng_shots') or 2),
                     'specific_shots': res.get('specific_shots') or '',
                     'participating_shots': res.get('participating_shots') or '',
+                    'condition_true_result': cond_res,
                     'roi_enabled': bool(res.get('roi_enabled')),
                     'roi_mode': res.get('roi_mode') or 'IN_BOUNDS',
                     'roi_boxes': res.get('roi_boxes') or '',
@@ -823,17 +1047,26 @@ def save_multishot_task_and_rule(cursor, connection, task_data: Dict[str, Any], 
             min_ng_shots = int(rule_data.get('min_ng_shots', 2))
             specific_shots = str(rule_data.get('specific_shots', '') or '')
             participating_shots = str(rule_data.get('participating_shots', '') or '')
+            cond_true_res = str(rule_data.get('condition_true_result') or 'NG').strip().upper()
+            if cond_true_res not in ('OK', 'NG'):
+                cond_true_res = 'NG'
             roi_enabled = 1 if rule_data.get('roi_enabled') else 0
             roi_mode = rule_data.get('roi_mode', 'IN_BOUNDS')
             roi_boxes = str(rule_data.get('roi_boxes', '') or '')
             timeout_reset_sec = float(rule_data.get('timeout_reset_sec', 0.0) or 0.0)
             description = rule_data.get('description', '')
 
-            # Đảm bảo cột participating_shots tồn tại
+            # Đảm bảo cột participating_shots & condition_true_result tồn tại
             try:
                 cur.execute("SHOW COLUMNS FROM task_multishot_rules LIKE 'participating_shots'")
                 if not cur.fetchone():
                     cur.execute("ALTER TABLE task_multishot_rules ADD COLUMN participating_shots VARCHAR(255) DEFAULT '' AFTER specific_shots")
+            except Exception:
+                pass
+            try:
+                cur.execute("SHOW COLUMNS FROM task_multishot_rules LIKE 'condition_true_result'")
+                if not cur.fetchone():
+                    cur.execute("ALTER TABLE task_multishot_rules ADD COLUMN condition_true_result VARCHAR(10) NOT NULL DEFAULT 'NG' AFTER participating_shots")
             except Exception:
                 pass
 
@@ -843,10 +1076,11 @@ def save_multishot_task_and_rule(cursor, connection, task_data: Dict[str, Any], 
                         UPDATE task_multishot_rules
                         SET target_label = %s, cycle_shots = %s, aggregation_mode = %s,
                             min_ng_shots = %s, specific_shots = %s, participating_shots = %s,
+                            condition_true_result = %s,
                             roi_enabled = %s, roi_mode = %s, roi_boxes = %s, timeout_reset_sec = %s, description = %s
                         WHERE task_id = %s
                     """, (target_label, cycle_shots, agg_mode, min_ng_shots, specific_shots, participating_shots,
-                          roi_enabled, roi_mode, roi_boxes, timeout_reset_sec, description, task_id))
+                          cond_true_res, roi_enabled, roi_mode, roi_boxes, timeout_reset_sec, description, task_id))
                 except Exception:
                     cur.execute("""
                         UPDATE task_multishot_rules
@@ -861,10 +1095,12 @@ def save_multishot_task_and_rule(cursor, connection, task_data: Dict[str, Any], 
                     cur.execute("""
                         INSERT INTO task_multishot_rules
                         (task_id, target_label, cycle_shots, aggregation_mode, min_ng_shots,
-                         specific_shots, participating_shots, roi_enabled, roi_mode, roi_boxes, timeout_reset_sec, description)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         specific_shots, participating_shots, condition_true_result,
+                         roi_enabled, roi_mode, roi_boxes, timeout_reset_sec, description)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """, (task_id, target_label, cycle_shots, agg_mode, min_ng_shots,
-                          specific_shots, participating_shots, roi_enabled, roi_mode, roi_boxes, timeout_reset_sec, description))
+                          specific_shots, participating_shots, cond_true_res,
+                          roi_enabled, roi_mode, roi_boxes, timeout_reset_sec, description))
                 except Exception:
                     cur.execute("""
                         INSERT INTO task_multishot_rules

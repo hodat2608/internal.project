@@ -1,0 +1,646 @@
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 5%] Đang khởi tạo hệ thống kiểm tra... | Đăng ký khóa đơn phiên bản (Single Instance)...
+2026-12-08 08:19:32 [INFO] legion.module_2.single_instance: [SingleInstance] Đã khởi động SingleInstance Server lắng nghe tại: VisionProInspector_SingleInstance_Pipe_v2
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 10%] Đang nạp cửa sổ nhật ký ứng dụng... | Khởi tạo hệ thống logging...
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang kết nối cơ sở dữ liệu MySQL... | Hệ thống đang tự động phục hồi dịch vụ dữ liệu...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [core.__init__] START
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [core.__init__] Creating CoreWorker...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [core.__init__] CoreWorker created. Connecting to MySQL...
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang kết nối cơ sở dữ liệu MySQL... | Đang tự động phục hồi dịch vụ dữ liệu...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [connect_to_mysql] Calling connect_mysql_from_log...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [connect_mysql_from_log] Reading config from C:\Users\VDM\AppData\Local\MBC_Vision_Inspector\mysql_config.log
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang chờ dịch vụ MySQL Server sẵn sàng... (1/40) | Hệ thống đang tự động phục hồi kết nối dữ liệu sau khi bật nguồn...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [connect_mysql_from_log] Success to connect mysql on attempt 1 (host=127.0.0.1, ssl_disabled=True)
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 45%] Kết nối cơ sở dữ liệu MySQL thành công! | Dịch vụ MySQL Server đã sẵn sàng hoạt động.
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [connect_to_mysql] connect_mysql_from_log returned: <mysql.connector.connection.MySQLConnection object at 0x000001F83152C1D0>
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [connect_to_mysql] Creating default table...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [connect_to_mysql] Kết nối MySQL thành công (Chế độ Manual theo thiết lập người dùng)
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [core.__init__] connect_to_mysql done. connect_result=<mysql.connector.connection.MySQLConnection object at 0x000001F83152C1D0>
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: Success to initialize connections
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 50%] Đang nạp cấu hình giao tiếp PLC... | Kiểm tra thông số Keyence Ethernet...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [core.__init__] init_plc_data...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: PLC Simulation via Log Mode ACTIVE [indirect_from_log=True] for KEYENCE (192.168.42.37:8501)
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [core.__init__] Connecting trigger signal...
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 60%] Đang nạp danh mục sản phẩm và Item Code... | Đồng bộ danh sách sản phẩm...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [core.__init__] collect_dict_item...
+2026-12-08 08:19:32 [WARNING] legion.module_2.main_core: Mode Manual Login or No Connection
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 70%] Đang cấu hình kịch bản tự động hóa... | Nạp System Action Configs...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [core.__init__] reload_system_action_configs...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: System action configs reloaded successfully: ['RESTART', 'CLOSE']
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [core.__init__] DONE
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 72%] Đang xác thực bản quyền phần mềm... | Kiểm tra USB Hardware Key...
+2026-12-08 08:19:32 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 75%] Đang khởi động giám sát tín hiệu nền... | Kích hoạt luồng CoreWorker & Watchdog...
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: Success to start monitoring
+2026-12-08 08:19:32 [INFO] legion.module_2.main_core: [CoreWorker] Running in thread: Dummy-1
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 78%] Đang khởi tạo giao diện điều khiển... | Chuẩn bị màn hình chính...
+2026-12-08 08:19:32 [INFO] legion.module_2.hardware_key_guard: HardwareKeyGuard đã khởi động. Tần số quét định kỳ: 180 - 300 giây (3-5 phút).
+2026-12-08 08:19:32 [INFO] legion.module_2.run: HardwareKeyGuard đã được khởi động.
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 80%] Đang nạp cấu hình hiển thị và mô hình AI... | Khởi tạo thiết bị đồ họa, Camera và Workspace...
+2026-12-08 08:19:32 [INFO] legion.module_2.startup_splash: [SplashProgress 100%] Khởi tạo hệ thống thành công! | Đang mở giao diện điều khiển chính...
+2026-12-08 08:20:18 [INFO] legion.module_2.main_core: Success to write data save default: 50-E22AA-A, tbnq_plate_b
+2026-12-08 08:20:18 [INFO] legion.module_3.main_thread: Khởi động Legion Vision App - ItemCode: 50-E22AA-A
+2026-12-08 08:20:18 [INFO] legion.module_3.main_core: Select database: tbnq_plate_b
+2026-12-08 08:20:18 [INFO] legion.module_3.main_core: Get item code id: 50-E22AA-A
+2026-12-08 08:20:18 [INFO] legion.module_3.main_core: Get camera records for item code: 1
+2026-12-08 08:20:18 [INFO] legion.module_3.main_thread: Found 3 cameras for item code: 50-E22AA-A
+2026-12-08 08:20:18 [INFO] legion.module_3.main_core: Get models for camera: 1
+2026-12-08 08:20:18 [INFO] legion.module_3.main_core: Get models for camera: 2
+2026-12-08 08:20:18 [INFO] legion.module_3.main_core: Get models for camera: 3
+2026-12-08 08:20:18 [INFO] legion.module_3.main_thread: Setting up camera: 1 (ID: 1)
+2026-12-08 08:20:18 [INFO] legion.module_3.main_core: Get models for camera: 1
+2026-12-08 08:20:18 [INFO] legion.module_3.main_thread: Found 5 models for camera 1
+2026-12-08 08:20:19 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-1') (camera_id=1, model_id=1)
+2026-12-08 08:20:19 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\0f726c93_PLATE_B_CAMERA_1_MODEL_1_11_11_2026.pt' device='cuda:0-NVIDIA GeForce RTX 3080' imgsz=640 conf=0.12
+2026-12-08 08:20:24 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cuda:0 in 3754.0 ms
+2026-12-08 08:20:24 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:20:24 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 08:20:24 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-2') (camera_id=1, model_id=2)
+2026-12-08 08:20:24 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\24ba9f48_my_model_v8s.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 08:20:25 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 395.8 ms
+2026-12-08 08:20:25 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:20:25 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 08:20:25 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-3') (camera_id=1, model_id=3)
+2026-12-08 08:20:25 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\806601d5_PLATE_B_CAMERA_1_MODEL_REST_15_11_2026.pt' device='cpu' imgsz=640 conf=0.1
+2026-12-08 08:20:25 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 313.0 ms
+2026-12-08 08:20:25 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:20:25 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 08:20:25 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-4') (camera_id=1, model_id=4)
+2026-12-08 08:20:25 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\806601d5_PLATE_B_CAMERA_1_MODEL_REST_15_11_2026.pt' device='cpu' imgsz=640 conf=0.23
+2026-12-08 08:20:26 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 349.8 ms
+2026-12-08 08:20:26 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:20:26 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 08:20:26 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-5') (camera_id=1, model_id=5)
+2026-12-08 08:20:26 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\806601d5_PLATE_B_CAMERA_1_MODEL_REST_15_11_2026.pt' device='cpu' imgsz=640 conf=0.11
+2026-12-08 08:20:26 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 322.9 ms
+2026-12-08 08:20:26 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:20:26 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 08:20:26 [INFO] legion.module_3.main_core: [built-in-camera-1] Khởi tạo giao diện theo mode_key kích lần cuối: 'Auto 3'
+2026-12-08 08:20:27 [INFO] legion.module_3.main_thread: Camera 1 initialization completed
+2026-12-08 08:20:27 [INFO] legion.module_3.main_thread: Setting up camera: 2 (ID: 2)
+2026-12-08 08:20:27 [INFO] legion.module_3.main_core: Get models for camera: 2
+2026-12-08 08:20:27 [INFO] legion.module_3.main_thread: Found 4 models for camera 2
+2026-12-08 08:20:27 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-1') (camera_id=2, model_id=1)
+2026-12-08 08:20:27 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\e5c699b6_PLATE_B_CAMERA_2_MODEL_1_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 08:20:27 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 334.8 ms
+2026-12-08 08:20:27 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:20:27 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 08:20:27 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-2', 'model-2') (camera_id=2, model_id=2)
+2026-12-08 08:20:27 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\e437da0e_PLATE_B_CAMERA_2_MODEL_2_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 08:20:28 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 318.4 ms
+2026-12-08 08:20:28 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:20:28 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 08:20:28 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-3') (camera_id=2, model_id=3)
+2026-12-08 08:20:28 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\0db96821_PLATE_B_CAMERA_2_MODEL_3_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 08:20:28 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 332.1 ms
+2026-12-08 08:20:28 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:20:28 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 08:20:28 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-4') (camera_id=2, model_id=4)
+2026-12-08 08:20:28 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\928b10bf_PLATE_B_CAMERA_2_MODEL_4_28_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 08:20:29 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 336.6 ms
+2026-12-08 08:20:29 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:20:29 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 08:20:29 [INFO] legion.module_3.main_thread: Camera 2 initialization completed
+2026-12-08 08:20:29 [INFO] legion.module_3.main_thread: Setting up camera: 3 (ID: 3)
+2026-12-08 08:20:29 [INFO] legion.module_3.main_core: Get models for camera: 3
+2026-12-08 08:20:29 [INFO] legion.module_3.main_thread: Found 1 models for camera 3
+2026-12-08 08:20:29 [INFO] legion.module_3.handle_option_models: Loaded 3 geometric tasks (active: 3, disabled: 0) for key_model=('camera-3', 'model-1') (camera_id=3, model_id=1)
+2026-12-08 08:20:29 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\5378d93e_PLATE_B_CAMERA_3_MODEL_ALL_04_12_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 08:20:30 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 335.1 ms
+2026-12-08 08:20:30 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:20:30 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [built-in-camera-3] Khởi tạo giao diện theo mode_key kích lần cuối: 'Auto 3'
+2026-12-08 08:20:30 [INFO] legion.module_3.main_thread: Camera 3 initialization completed
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [built-in-camera-1] Auto-restoring mode from last kick: 'Auto 3' (saved at 2026-12-02 13:08:18, item: 50-E22AA-A, fallback was 'Auto 1')
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [built-in-camera-2] Sử dụng mode mặc định ban đầu: 'Auto 1'
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [built-in-camera-3] Auto-restoring mode from last kick: 'Auto 3' (saved at 2026-11-28 14:56:55, item: 50-E22AA-A, fallback was 'Auto 1')
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=ALL, count=3)
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=ALL)
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [set_index_user] Bỏ qua set UserSet3 (Mode: Auto 3) cho camera-1 vì camera chưa mở hoặc chưa kết nối phần cứng
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [built-in-camera-1] Tải thành công mode 'Auto 3': 5 shots, mapping={'1': '1', '2': '2', '3': '3', '4': '4', '5': '5'}
+2026-12-08 08:20:30 [DEBUG] legion.module_3.main_core: [built-in-camera-1] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 3'
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-1, count=3)
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-1)
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [set_index_user] Bỏ qua set UserSet3 (Mode: Auto 3) cho camera-3 vì camera chưa mở hoặc chưa kết nối phần cứng
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [built-in-camera-3] Tải thành công mode 'Auto 3': 4 shots, mapping={'1': '1', '2': '1', '3': '1', '4': '1'}
+2026-12-08 08:20:30 [DEBUG] legion.module_3.main_core: [built-in-camera-3] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 3'
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-3, count=3)
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-3)
+2026-12-08 08:20:30 [INFO] legion.module_3.main_core: [PLCWorkerModeAuto1] Running in thread: Dummy-2
+2026-12-08 08:22:11 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='//d9140522/F/DAT_12795/PLATE_B/CAMERA_1/MODEL_REST/07_12_2026/PLATE_B_CAMERA_1_MODEL_2_3_4_07_12_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 08:22:12 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 425.2 ms
+2026-12-08 08:22:12 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:22:12 [INFO] legion.module_3.handle_option_models: Populate table successfully
+2026-12-08 08:22:12 [INFO] legion.module_3.handle_option_models: Load model Yolo V8 successfully
+2026-12-08 08:22:12 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=2, key_model=('camera-1', 'model-2')
+2026-12-08 08:22:12 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 08:22:13 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=2, key_model=('camera-1', 'model-2')
+2026-12-08 08:22:13 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 08:22:18 [INFO] legion.module_3.handle_option_models: Load parameter successfully
+2026-12-08 08:22:35 [INFO] legion.module_3.handle_option_models: Find model_id successfully
+2026-12-08 08:22:37 [INFO] legion.module_3.handle_option_models: Smart-copied weight to c:\project_vision\intenal\workspace_weights\a53b91e6_PLATE_B_CAMERA_1_MODEL_2_3_4_07_12_2026.pt
+2026-12-08 08:22:37 [INFO] legion.module_3.config_version_manager: Lưu Snapshot thành công #84 (Category: MODEL_PARAMS, User: __ADMIN__, Diff count: 33)
+2026-12-08 08:22:37 [INFO] legion.module_3.handle_option_models: Save parameter successfully
+2026-12-08 08:22:43 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='//d9140522/F/DAT_12795/PLATE_B/CAMERA_1/MODEL_REST/07_12_2026/PLATE_B_CAMERA_1_MODEL_2_3_4_07_12_2026.pt' device='cpu' imgsz=640 conf=0.1
+2026-12-08 08:22:44 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 374.1 ms
+2026-12-08 08:22:44 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:22:44 [INFO] legion.module_3.handle_option_models: Populate table successfully
+2026-12-08 08:22:44 [INFO] legion.module_3.handle_option_models: Load model Yolo V8 successfully
+2026-12-08 08:22:44 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=3, key_model=('camera-1', 'model-3')
+2026-12-08 08:22:44 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 08:22:45 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=3, key_model=('camera-1', 'model-3')
+2026-12-08 08:22:45 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 08:22:47 [INFO] legion.module_3.handle_option_models: Load parameter successfully
+2026-12-08 08:22:53 [INFO] legion.module_3.handle_option_models: Find model_id successfully
+2026-12-08 08:22:54 [INFO] legion.module_3.handle_option_models: Smart-copied weight to c:\project_vision\intenal\workspace_weights\a53b91e6_PLATE_B_CAMERA_1_MODEL_2_3_4_07_12_2026.pt
+2026-12-08 08:22:54 [INFO] legion.module_3.config_version_manager: Lưu Snapshot thành công #85 (Category: MODEL_PARAMS, User: __ADMIN__, Diff count: 3)
+2026-12-08 08:22:54 [INFO] legion.module_3.handle_option_models: Save parameter successfully
+2026-12-08 08:22:58 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='//d9140522/F/DAT_12795/PLATE_B/CAMERA_1/MODEL_REST/07_12_2026/PLATE_B_CAMERA_1_MODEL_2_3_4_07_12_2026.pt' device='cpu' imgsz=640 conf=0.23
+2026-12-08 08:22:59 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 374.0 ms
+2026-12-08 08:22:59 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 08:22:59 [INFO] legion.module_3.handle_option_models: Populate table successfully
+2026-12-08 08:22:59 [INFO] legion.module_3.handle_option_models: Load model Yolo V8 successfully
+2026-12-08 08:22:59 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=4, key_model=('camera-1', 'model-4')
+2026-12-08 08:22:59 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 08:23:00 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=4, key_model=('camera-1', 'model-4')
+2026-12-08 08:23:00 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 08:23:01 [INFO] legion.module_3.handle_option_models: Load parameter successfully
+2026-12-08 08:23:09 [INFO] legion.module_3.handle_option_models: Find model_id successfully
+2026-12-08 08:23:10 [INFO] legion.module_3.handle_option_models: Smart-copied weight to c:\project_vision\intenal\workspace_weights\a53b91e6_PLATE_B_CAMERA_1_MODEL_2_3_4_07_12_2026.pt
+2026-12-08 08:23:10 [INFO] legion.module_3.config_version_manager: Lưu Snapshot thành công #86 (Category: MODEL_PARAMS, User: __ADMIN__, Diff count: 3)
+2026-12-08 08:23:10 [INFO] legion.module_3.handle_option_models: Save parameter successfully
+2026-12-08 08:23:56 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 08:28:21 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 08:32:47 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 08:36:52 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 08:41:17 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 08:45:14 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 08:49:48 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 08:53:10 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 08:56:59 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:00:07 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:04:41 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:09:05 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:13:10 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:17:02 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:20:11 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:23:42 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:27:00 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:31:03 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:34:56 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:38:21 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:41:32 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:46:11 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:51:02 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:55:34 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 09:59:30 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:04:01 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:07:42 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:11:36 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:15:17 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:19:24 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:23:20 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:27:13 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:30:17 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:34:53 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:39:07 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='//d9140522/F/DAT_12795/PLATE_B/CAMERA_1/MODEL_REST/08_12_2026/PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 10:39:07 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 373.5 ms
+2026-12-08 10:39:07 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 10:39:07 [INFO] legion.module_3.handle_option_models: Populate table successfully
+2026-12-08 10:39:07 [INFO] legion.module_3.handle_option_models: Load model Yolo V8 successfully
+2026-12-08 10:39:07 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=2, key_model=('camera-1', 'model-2')
+2026-12-08 10:39:07 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 10:39:08 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=2, key_model=('camera-1', 'model-2')
+2026-12-08 10:39:08 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 10:39:10 [INFO] legion.module_3.handle_option_models: Load parameter successfully
+2026-12-08 10:39:27 [INFO] legion.module_3.handle_option_models: Find model_id successfully
+2026-12-08 10:39:29 [INFO] legion.module_3.handle_option_models: Smart-copied weight to c:\project_vision\intenal\workspace_weights\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt
+2026-12-08 10:39:29 [INFO] legion.module_3.config_version_manager: Lưu Snapshot thành công #87 (Category: MODEL_PARAMS, User: __ADMIN__, Diff count: 5)
+2026-12-08 10:39:29 [INFO] legion.module_3.handle_option_models: Save parameter successfully
+2026-12-08 10:39:33 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 10:39:34 [INFO] legion.module_3.handle_option_models: Load parameter successfully
+2026-12-08 10:39:34 [INFO] legion.module_3.handle_option_models: Find model_id successfully
+2026-12-08 10:39:37 [INFO] legion.module_3.handle_option_models: Người dùng đã hủy lưu thông số (Không nhập lý do thay đổi)
+2026-12-08 10:39:38 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='//d9140522/F/DAT_12795/PLATE_B/CAMERA_1/MODEL_REST/08_12_2026/PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.1
+2026-12-08 10:39:39 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 354.9 ms
+2026-12-08 10:39:39 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 10:39:39 [INFO] legion.module_3.handle_option_models: Populate table successfully
+2026-12-08 10:39:39 [INFO] legion.module_3.handle_option_models: Load model Yolo V8 successfully
+2026-12-08 10:39:39 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=3, key_model=('camera-1', 'model-3')
+2026-12-08 10:39:39 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 10:39:40 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=3, key_model=('camera-1', 'model-3')
+2026-12-08 10:39:40 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 10:39:41 [INFO] legion.module_3.handle_option_models: Load parameter successfully
+2026-12-08 10:39:45 [INFO] legion.module_3.handle_option_models: Find model_id successfully
+2026-12-08 10:39:47 [INFO] legion.module_3.handle_option_models: Smart-copied weight to c:\project_vision\intenal\workspace_weights\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt
+2026-12-08 10:39:47 [INFO] legion.module_3.config_version_manager: Lưu Snapshot thành công #88 (Category: MODEL_PARAMS, User: __ADMIN__, Diff count: 3)
+2026-12-08 10:39:47 [INFO] legion.module_3.handle_option_models: Save parameter successfully
+2026-12-08 10:39:51 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='//d9140522/F/DAT_12795/PLATE_B/CAMERA_1/MODEL_REST/08_12_2026/PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.23
+2026-12-08 10:39:51 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 347.1 ms
+2026-12-08 10:39:51 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 10:39:51 [INFO] legion.module_3.handle_option_models: Populate table successfully
+2026-12-08 10:39:51 [INFO] legion.module_3.handle_option_models: Load model Yolo V8 successfully
+2026-12-08 10:39:51 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=4, key_model=('camera-1', 'model-4')
+2026-12-08 10:39:51 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 10:39:52 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=4, key_model=('camera-1', 'model-4')
+2026-12-08 10:39:52 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 10:39:54 [INFO] legion.module_3.handle_option_models: Load parameter successfully
+2026-12-08 10:39:59 [INFO] legion.module_3.handle_option_models: Find model_id successfully
+2026-12-08 10:40:00 [INFO] legion.module_3.handle_option_models: Smart-copied weight to c:\project_vision\intenal\workspace_weights\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt
+2026-12-08 10:40:00 [INFO] legion.module_3.config_version_manager: Lưu Snapshot thành công #89 (Category: MODEL_PARAMS, User: __ADMIN__, Diff count: 1)
+2026-12-08 10:40:00 [INFO] legion.module_3.handle_option_models: Save parameter successfully
+2026-12-08 10:40:54 [INFO] legion.module_2.hardware_key_guard: HardwareKeyGuard đã dừng.
+2026-12-08 10:40:54 [INFO] legion.module_2.main_core: Stopping CoreWorker...
+2026-12-08 10:40:54 [INFO] legion.module_2.main_core: No instance of pyuic6_instance found to close
+2026-12-08 10:40:54 [INFO] legion.module_2.main_core: Success to stop monitoring
+2026-12-08 14:36:53 [INFO] legion.module_2.startup_splash: [SplashProgress 5%] Đang khởi tạo hệ thống kiểm tra... | Đăng ký khóa đơn phiên bản (Single Instance)...
+2026-12-08 14:36:53 [INFO] legion.module_2.single_instance: [SingleInstance] Đã khởi động SingleInstance Server lắng nghe tại: VisionProInspector_SingleInstance_Pipe_v2
+2026-12-08 14:36:53 [INFO] legion.module_2.startup_splash: [SplashProgress 10%] Đang nạp cửa sổ nhật ký ứng dụng... | Khởi tạo hệ thống logging...
+2026-12-08 14:36:53 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang kết nối cơ sở dữ liệu MySQL... | Hệ thống đang tự động phục hồi dịch vụ dữ liệu...
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [core.__init__] START
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [core.__init__] Creating CoreWorker...
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [core.__init__] CoreWorker created. Connecting to MySQL...
+2026-12-08 14:36:53 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang kết nối cơ sở dữ liệu MySQL... | Đang tự động phục hồi dịch vụ dữ liệu...
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [connect_to_mysql] Calling connect_mysql_from_log...
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [connect_mysql_from_log] Reading config from C:\Users\VDM\AppData\Local\MBC_Vision_Inspector\mysql_config.log
+2026-12-08 14:36:53 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang chờ dịch vụ MySQL Server sẵn sàng... (1/40) | Hệ thống đang tự động phục hồi kết nối dữ liệu sau khi bật nguồn...
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [connect_mysql_from_log] Success to connect mysql on attempt 1 (host=127.0.0.1, ssl_disabled=True)
+2026-12-08 14:36:53 [INFO] legion.module_2.startup_splash: [SplashProgress 45%] Kết nối cơ sở dữ liệu MySQL thành công! | Dịch vụ MySQL Server đã sẵn sàng hoạt động.
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [connect_to_mysql] connect_mysql_from_log returned: <mysql.connector.connection.MySQLConnection object at 0x000002DACB7600B0>
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [connect_to_mysql] Creating default table...
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [connect_to_mysql] Kết nối MySQL thành công (Chế độ Manual theo thiết lập người dùng)
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [core.__init__] connect_to_mysql done. connect_result=<mysql.connector.connection.MySQLConnection object at 0x000002DACB7600B0>
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: Success to initialize connections
+2026-12-08 14:36:53 [INFO] legion.module_2.startup_splash: [SplashProgress 50%] Đang nạp cấu hình giao tiếp PLC... | Kiểm tra thông số Keyence Ethernet...
+2026-12-08 14:36:53 [INFO] legion.module_2.main_core: [core.__init__] init_plc_data...
+2026-12-08 14:36:54 [INFO] legion.module_2.main_core: PLC Simulation via Log Mode ACTIVE [indirect_from_log=True] for KEYENCE (192.168.42.37:8501)
+2026-12-08 14:36:54 [INFO] legion.module_2.main_core: [core.__init__] Connecting trigger signal...
+2026-12-08 14:36:54 [INFO] legion.module_2.startup_splash: [SplashProgress 60%] Đang nạp danh mục sản phẩm và Item Code... | Đồng bộ danh sách sản phẩm...
+2026-12-08 14:36:54 [INFO] legion.module_2.main_core: [core.__init__] collect_dict_item...
+2026-12-08 14:36:54 [WARNING] legion.module_2.main_core: Mode Manual Login or No Connection
+2026-12-08 14:36:54 [INFO] legion.module_2.startup_splash: [SplashProgress 70%] Đang cấu hình kịch bản tự động hóa... | Nạp System Action Configs...
+2026-12-08 14:36:54 [INFO] legion.module_2.main_core: [core.__init__] reload_system_action_configs...
+2026-12-08 14:36:54 [INFO] legion.module_2.main_core: System action configs reloaded successfully: ['RESTART', 'CLOSE']
+2026-12-08 14:36:54 [INFO] legion.module_2.main_core: [core.__init__] DONE
+2026-12-08 14:36:54 [INFO] legion.module_2.startup_splash: [SplashProgress 72%] Đang xác thực bản quyền phần mềm... | Kiểm tra USB Hardware Key...
+2026-12-08 14:36:54 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 14:36:54 [INFO] legion.module_2.startup_splash: [SplashProgress 75%] Đang khởi động giám sát tín hiệu nền... | Kích hoạt luồng CoreWorker & Watchdog...
+2026-12-08 14:36:54 [INFO] legion.module_2.main_core: Success to start monitoring
+2026-12-08 14:36:54 [INFO] legion.module_2.main_core: [CoreWorker] Running in thread: Dummy-1
+2026-12-08 14:36:54 [INFO] legion.module_2.startup_splash: [SplashProgress 78%] Đang khởi tạo giao diện điều khiển... | Chuẩn bị màn hình chính...
+2026-12-08 14:36:54 [INFO] legion.module_2.hardware_key_guard: HardwareKeyGuard đã khởi động. Tần số quét định kỳ: 180 - 300 giây (3-5 phút).
+2026-12-08 14:36:54 [INFO] legion.module_2.run: HardwareKeyGuard đã được khởi động.
+2026-12-08 14:36:54 [INFO] legion.module_2.startup_splash: [SplashProgress 80%] Đang nạp cấu hình hiển thị và mô hình AI... | Khởi tạo thiết bị đồ họa, Camera và Workspace...
+2026-12-08 14:36:54 [INFO] legion.module_2.startup_splash: [SplashProgress 100%] Khởi tạo hệ thống thành công! | Đang mở giao diện điều khiển chính...
+2026-12-08 14:37:40 [INFO] legion.module_2.main_core: Success to write data save default: 50-E22AA-A, tbnq_plate_b
+2026-12-08 14:37:40 [INFO] legion.module_3.main_thread: Khởi động Legion Vision App - ItemCode: 50-E22AA-A
+2026-12-08 14:37:40 [INFO] legion.module_3.main_core: Select database: tbnq_plate_b
+2026-12-08 14:37:40 [INFO] legion.module_3.main_core: Get item code id: 50-E22AA-A
+2026-12-08 14:37:40 [INFO] legion.module_3.main_core: Get camera records for item code: 1
+2026-12-08 14:37:40 [INFO] legion.module_3.main_thread: Found 3 cameras for item code: 50-E22AA-A
+2026-12-08 14:37:40 [INFO] legion.module_3.main_core: Get models for camera: 1
+2026-12-08 14:37:40 [INFO] legion.module_3.main_core: Get models for camera: 2
+2026-12-08 14:37:40 [INFO] legion.module_3.main_core: Get models for camera: 3
+2026-12-08 14:37:40 [INFO] legion.module_3.main_thread: Setting up camera: 1 (ID: 1)
+2026-12-08 14:37:40 [INFO] legion.module_3.main_core: Get models for camera: 1
+2026-12-08 14:37:40 [INFO] legion.module_3.main_thread: Found 5 models for camera 1
+2026-12-08 14:37:40 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-1') (camera_id=1, model_id=1)
+2026-12-08 14:37:40 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\0f726c93_PLATE_B_CAMERA_1_MODEL_1_11_11_2026.pt' device='cuda:0-NVIDIA GeForce RTX 3080' imgsz=640 conf=0.12
+2026-12-08 14:37:45 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cuda:0 in 3758.7 ms
+2026-12-08 14:37:45 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:37:45 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 14:37:46 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-2') (camera_id=1, model_id=2)
+2026-12-08 14:37:46 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 14:37:46 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 389.9 ms
+2026-12-08 14:37:46 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:37:46 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 14:37:46 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-3') (camera_id=1, model_id=3)
+2026-12-08 14:37:46 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.1
+2026-12-08 14:37:47 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 308.2 ms
+2026-12-08 14:37:47 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:37:47 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 14:37:47 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-4') (camera_id=1, model_id=4)
+2026-12-08 14:37:47 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.23
+2026-12-08 14:37:47 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 327.8 ms
+2026-12-08 14:37:47 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:37:47 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 14:37:47 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-5') (camera_id=1, model_id=5)
+2026-12-08 14:37:47 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\806601d5_PLATE_B_CAMERA_1_MODEL_REST_15_11_2026.pt' device='cpu' imgsz=640 conf=0.11
+2026-12-08 14:37:48 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 301.3 ms
+2026-12-08 14:37:48 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:37:48 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 14:37:48 [INFO] legion.module_3.main_core: [built-in-camera-1] Khởi tạo giao diện theo mode_key kích lần cuối: 'Auto 3'
+2026-12-08 14:37:48 [INFO] legion.module_3.main_thread: Camera 1 initialization completed
+2026-12-08 14:37:48 [INFO] legion.module_3.main_thread: Setting up camera: 2 (ID: 2)
+2026-12-08 14:37:48 [INFO] legion.module_3.main_core: Get models for camera: 2
+2026-12-08 14:37:48 [INFO] legion.module_3.main_thread: Found 4 models for camera 2
+2026-12-08 14:37:48 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-1') (camera_id=2, model_id=1)
+2026-12-08 14:37:48 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\e5c699b6_PLATE_B_CAMERA_2_MODEL_1_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 14:37:49 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 419.9 ms
+2026-12-08 14:37:49 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:37:49 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 14:37:49 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-2', 'model-2') (camera_id=2, model_id=2)
+2026-12-08 14:37:49 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\e437da0e_PLATE_B_CAMERA_2_MODEL_2_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 14:37:49 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 322.8 ms
+2026-12-08 14:37:49 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:37:49 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 14:37:49 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-3') (camera_id=2, model_id=3)
+2026-12-08 14:37:49 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\0db96821_PLATE_B_CAMERA_2_MODEL_3_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 14:37:50 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 309.0 ms
+2026-12-08 14:37:50 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:37:50 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 14:37:50 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-4') (camera_id=2, model_id=4)
+2026-12-08 14:37:50 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\928b10bf_PLATE_B_CAMERA_2_MODEL_4_28_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 14:37:50 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 313.3 ms
+2026-12-08 14:37:50 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:37:50 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 14:37:51 [INFO] legion.module_3.main_thread: Camera 2 initialization completed
+2026-12-08 14:37:51 [INFO] legion.module_3.main_thread: Setting up camera: 3 (ID: 3)
+2026-12-08 14:37:51 [INFO] legion.module_3.main_core: Get models for camera: 3
+2026-12-08 14:37:51 [INFO] legion.module_3.main_thread: Found 1 models for camera 3
+2026-12-08 14:37:51 [INFO] legion.module_3.handle_option_models: Loaded 3 geometric tasks (active: 3, disabled: 0) for key_model=('camera-3', 'model-1') (camera_id=3, model_id=1)
+2026-12-08 14:37:51 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\5378d93e_PLATE_B_CAMERA_3_MODEL_ALL_04_12_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 14:37:51 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 333.4 ms
+2026-12-08 14:37:51 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:37:51 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 14:37:51 [INFO] legion.module_3.main_core: [built-in-camera-3] Khởi tạo giao diện theo mode_key kích lần cuối: 'Auto 3'
+2026-12-08 14:37:52 [INFO] legion.module_3.main_thread: Camera 3 initialization completed
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [built-in-camera-1] Auto-restoring mode from last kick: 'Auto 3' (saved at 2026-12-02 13:08:18, item: 50-E22AA-A, fallback was 'Auto 1')
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [built-in-camera-2] Sử dụng mode mặc định ban đầu: 'Auto 1'
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [built-in-camera-3] Auto-restoring mode from last kick: 'Auto 3' (saved at 2026-11-28 14:56:55, item: 50-E22AA-A, fallback was 'Auto 1')
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=ALL, count=3)
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=ALL)
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [set_index_user] Bỏ qua set UserSet3 (Mode: Auto 3) cho camera-1 vì camera chưa mở hoặc chưa kết nối phần cứng
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [built-in-camera-1] Tải thành công mode 'Auto 3': 5 shots, mapping={'1': '1', '2': '2', '3': '3', '4': '4', '5': '5'}
+2026-12-08 14:37:52 [DEBUG] legion.module_3.main_core: [built-in-camera-1] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 3'
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-1, count=3)
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-1)
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [set_index_user] Bỏ qua set UserSet3 (Mode: Auto 3) cho camera-3 vì camera chưa mở hoặc chưa kết nối phần cứng
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [built-in-camera-3] Tải thành công mode 'Auto 3': 4 shots, mapping={'1': '1', '2': '1', '3': '1', '4': '1'}
+2026-12-08 14:37:52 [DEBUG] legion.module_3.main_core: [built-in-camera-3] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 3'
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-3, count=3)
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-3)
+2026-12-08 14:37:52 [INFO] legion.module_3.main_core: [PLCWorkerModeAuto1] Running in thread: Dummy-3
+2026-12-08 14:40:30 [INFO] legion.module_3.task_calculator_db: Saved Task id=31 (1 rules) for camera_id=1, model_id=2
+2026-12-08 14:40:32 [INFO] legion.module_3.handle_option_models: Loaded 3 geometric tasks (active: 3, disabled: 0) for key_model=('camera-1', 'model-2') (camera_id=1, model_id=2)
+2026-12-08 14:41:06 [INFO] legion.module_3.handle_option_models: Find model_id successfully
+2026-12-08 14:41:08 [INFO] legion.module_3.config_version_manager: Lưu Snapshot thành công #90 (Category: MODEL_PARAMS, User: __ADMIN__, Diff count: 4)
+2026-12-08 14:41:08 [INFO] legion.module_3.handle_option_models: Save parameter successfully
+2026-12-08 14:41:31 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V8' task='Normal Box' runtime='PyTorch' weight='//d9140522/F/DAT_12795/PLATE_B/CAMERA_1/MODEL_REST/08_12_2026/PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 14:41:31 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 331.3 ms
+2026-12-08 14:41:31 [INFO] legion.module_3.yolo_factory: Load model Yolo V8 (Normal Box / PyTorch) successfully from weight_path
+2026-12-08 14:41:31 [INFO] legion.module_3.handle_option_models: Populate table successfully
+2026-12-08 14:41:31 [INFO] legion.module_3.handle_option_models: Load model Yolo V8 successfully
+2026-12-08 14:41:31 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=2, key_model=('camera-1', 'model-2')
+2026-12-08 14:41:31 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 14:41:32 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 14:41:33 [INFO] legion.module_3.main_core: [CameraTabManager] Đồng bộ model_loader mới: cam=1, model=2, key_model=('camera-1', 'model-2')
+2026-12-08 14:41:33 [INFO] legion.module_3.main_core: [CameraTabManager] Đã cập nhật model_loader vào self.built_in_objects['built-in-camera-1']
+2026-12-08 14:41:33 [INFO] legion.module_3.handle_option_models: Load parameter successfully
+2026-12-08 14:41:34 [INFO] legion.module_3.handle_option_models: Find model_id successfully
+2026-12-08 14:41:36 [INFO] legion.module_3.handle_option_models: Smart-copied weight to c:\project_vision\intenal\workspace_weights\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt
+2026-12-08 14:41:36 [INFO] legion.module_3.config_version_manager: Lưu Snapshot thành công #91 (Category: MODEL_PARAMS, User: __ADMIN__, Diff count: 4)
+2026-12-08 14:41:36 [INFO] legion.module_3.handle_option_models: Save parameter successfully
+2026-12-08 14:41:44 [WARNING] legion.module_3.task_calculator_engine: Task 'Task Mới' (ID: 3) [NG] -> Trigger PLC Register DM1211 = 3
+2026-12-08 14:41:51 [INFO] legion.module_3.task_calculator_db: Deleted Task id=21
+2026-12-08 14:41:53 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-2') (camera_id=1, model_id=2)
+2026-12-08 14:42:24 [INFO] legion.module_3.task_calculator_db: Saved Task id=31 (1 rules) for camera_id=1, model_id=2
+2026-12-08 14:42:26 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-2') (camera_id=1, model_id=2)
+2026-12-08 14:42:56 [INFO] legion.module_3.task_calculator_db: Saved Task id=31 (1 rules) for camera_id=1, model_id=2
+2026-12-08 14:42:58 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-2') (camera_id=1, model_id=2)
+2026-12-08 14:44:07 [INFO] legion.module_3.task_calculator_db: Saved Task id=31 (1 rules) for camera_id=1, model_id=2
+2026-12-08 14:44:09 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-2') (camera_id=1, model_id=2)
+2026-12-08 14:44:27 [INFO] legion.module_3.task_calculator_db: Saved Task id=31 (1 rules) for camera_id=1, model_id=2
+2026-12-08 14:44:29 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-2') (camera_id=1, model_id=2)
+2026-12-08 14:44:45 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 14:49:01 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 14:52:21 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 14:56:48 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:01:29 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:05:04 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:08:23 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:12:54 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:13:42 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='a.pt' device='cpu' imgsz=640 conf=0.25
+2026-12-08 15:13:42 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V5 Engine' task='Bounding Box' runtime='PyTorch' weight='a.pt' device='cpu' imgsz=640 conf=0.25
+2026-12-08 15:13:42 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='a.pt' device='cpu' imgsz=640 conf=0.25
+2026-12-08 15:13:42 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Yolo V5 Engine' task='Bounding Box' runtime='PyTorch' weight='a.pt' device='cpu' imgsz=640 conf=0.25
+2026-12-08 15:15:12 [INFO] legion.module_2.main_core: Stopping CoreWorker...
+2026-12-08 15:15:12 [INFO] legion.module_2.main_core: No instance of pyuic6_instance found to close
+2026-12-08 15:15:12 [INFO] legion.module_2.main_core: Success to stop monitoring
+2026-12-08 15:15:12 [INFO] legion.module_2.hardware_key_guard: HardwareKeyGuard đã dừng.
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 5%] Đang khởi tạo hệ thống kiểm tra... | Đăng ký khóa đơn phiên bản (Single Instance)...
+2026-12-08 15:15:16 [INFO] legion.module_2.single_instance: [SingleInstance] Đã khởi động SingleInstance Server lắng nghe tại: VisionProInspector_SingleInstance_Pipe_v2
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 10%] Đang nạp cửa sổ nhật ký ứng dụng... | Khởi tạo hệ thống logging...
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang kết nối cơ sở dữ liệu MySQL... | Hệ thống đang tự động phục hồi dịch vụ dữ liệu...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [core.__init__] START
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [core.__init__] Creating CoreWorker...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [core.__init__] CoreWorker created. Connecting to MySQL...
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang kết nối cơ sở dữ liệu MySQL... | Đang tự động phục hồi dịch vụ dữ liệu...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [connect_to_mysql] Calling connect_mysql_from_log...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [connect_mysql_from_log] Reading config from C:\Users\VDM\AppData\Local\MBC_Vision_Inspector\mysql_config.log
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang chờ dịch vụ MySQL Server sẵn sàng... (1/40) | Hệ thống đang tự động phục hồi kết nối dữ liệu sau khi bật nguồn...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [connect_mysql_from_log] Success to connect mysql on attempt 1 (host=127.0.0.1, ssl_disabled=True)
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 45%] Kết nối cơ sở dữ liệu MySQL thành công! | Dịch vụ MySQL Server đã sẵn sàng hoạt động.
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [connect_to_mysql] connect_mysql_from_log returned: <mysql.connector.connection.MySQLConnection object at 0x00000269037C4200>
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [connect_to_mysql] Creating default table...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [connect_to_mysql] Kết nối MySQL thành công (Chế độ Manual theo thiết lập người dùng)
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [core.__init__] connect_to_mysql done. connect_result=<mysql.connector.connection.MySQLConnection object at 0x00000269037C4200>
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: Success to initialize connections
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 50%] Đang nạp cấu hình giao tiếp PLC... | Kiểm tra thông số Keyence Ethernet...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [core.__init__] init_plc_data...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: PLC Simulation via Log Mode ACTIVE [indirect_from_log=True] for KEYENCE (192.168.42.37:8501)
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [core.__init__] Connecting trigger signal...
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 60%] Đang nạp danh mục sản phẩm và Item Code... | Đồng bộ danh sách sản phẩm...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [core.__init__] collect_dict_item...
+2026-12-08 15:15:16 [WARNING] legion.module_2.main_core: Mode Manual Login or No Connection
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 70%] Đang cấu hình kịch bản tự động hóa... | Nạp System Action Configs...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [core.__init__] reload_system_action_configs...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: System action configs reloaded successfully: ['RESTART', 'CLOSE']
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [core.__init__] DONE
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 72%] Đang xác thực bản quyền phần mềm... | Kiểm tra USB Hardware Key...
+2026-12-08 15:15:16 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 75%] Đang khởi động giám sát tín hiệu nền... | Kích hoạt luồng CoreWorker & Watchdog...
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: Success to start monitoring
+2026-12-08 15:15:16 [INFO] legion.module_2.main_core: [CoreWorker] Running in thread: Dummy-1
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 78%] Đang khởi tạo giao diện điều khiển... | Chuẩn bị màn hình chính...
+2026-12-08 15:15:16 [INFO] legion.module_2.hardware_key_guard: HardwareKeyGuard đã khởi động. Tần số quét định kỳ: 180 - 300 giây (3-5 phút).
+2026-12-08 15:15:16 [INFO] legion.module_2.run: HardwareKeyGuard đã được khởi động.
+2026-12-08 15:15:16 [INFO] legion.module_2.startup_splash: [SplashProgress 80%] Đang nạp cấu hình hiển thị và mô hình AI... | Khởi tạo thiết bị đồ họa, Camera và Workspace...
+2026-12-08 15:15:17 [INFO] legion.module_2.startup_splash: [SplashProgress 100%] Khởi tạo hệ thống thành công! | Đang mở giao diện điều khiển chính...
+2026-12-08 15:16:01 [INFO] legion.module_2.main_core: Success to write data save default: 50-E22AA-A, tbnq_plate_b
+2026-12-08 15:16:01 [INFO] legion.module_3.main_thread: Khởi động Legion Vision App - ItemCode: 50-E22AA-A
+2026-12-08 15:16:01 [INFO] legion.module_3.main_core: Select database: tbnq_plate_b
+2026-12-08 15:16:01 [INFO] legion.module_3.main_core: Get item code id: 50-E22AA-A
+2026-12-08 15:16:01 [INFO] legion.module_3.main_core: Get camera records for item code: 1
+2026-12-08 15:16:01 [INFO] legion.module_3.main_thread: Found 3 cameras for item code: 50-E22AA-A
+2026-12-08 15:16:01 [INFO] legion.module_3.main_core: Get models for camera: 1
+2026-12-08 15:16:01 [INFO] legion.module_3.main_core: Get models for camera: 2
+2026-12-08 15:16:01 [INFO] legion.module_3.main_core: Get models for camera: 3
+2026-12-08 15:16:01 [INFO] legion.module_3.main_thread: Setting up camera: 1 (ID: 1)
+2026-12-08 15:16:01 [INFO] legion.module_3.main_core: Get models for camera: 1
+2026-12-08 15:16:01 [INFO] legion.module_3.main_thread: Found 5 models for camera 1
+2026-12-08 15:16:01 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-1') (camera_id=1, model_id=1)
+2026-12-08 15:16:01 [ERROR] legion.module_2.run: Unhandled Exception:
+Traceback (most recent call last):
+  File "c:\project_vision\intenal\module_1\main_core.py", line 100, in <lambda>
+    open_action.triggered.connect(lambda checked=False, code=item_code[0], db=db_name_str: self.open_pyuic6(code, db))
+                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "c:\project_vision\intenal\module_1\main_core.py", line 196, in open_pyuic6
+    self.pyuic6_instance = intermediate_layer(i_code, db, self.main_core, self.mode_init, progress_callback=progress.update_progress)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "c:\project_vision\intenal\module_3\main_thread.py", line 339, in __init__
+    self.ui.setupUi(self.MainWindow)
+  File "c:\project_vision\intenal\module_3\main_thread.py", line 127, in setupUi
+    self.main_threading_ui()
+  File "c:\project_vision\intenal\module_3\main_thread.py", line 177, in main_threading_ui
+    self._setup_camera_interface(camera_id, camera_name, item_code_id,total_models,total_cameras, base_progress, step_progress)
+  File "c:\project_vision\intenal\module_3\main_thread.py", line 217, in _setup_camera_interface
+    ui_instances, ui_modelloader, path_instances, parameter_models = self.camera_manager.create_model_tabs(
+                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\project_vision\intenal\module_3\main_core.py", line 3905, in create_model_tabs
+    self.processor.load_parameter_injection_safe(
+  File "c:\project_vision\intenal\module_3\handle_option_models.py", line 2101, in load_parameter_injection_safe
+    self.uic.lineEdit_logging_image.setText(folder_image_logging)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'Ui_MainWindow' object has no attribute 'lineEdit_logging_image'
+
+2026-12-08 15:18:31 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 5%] Đang khởi tạo hệ thống kiểm tra... | Đăng ký khóa đơn phiên bản (Single Instance)...
+2026-12-08 15:19:05 [INFO] legion.module_2.single_instance: [SingleInstance] Đã khởi động SingleInstance Server lắng nghe tại: VisionProInspector_SingleInstance_Pipe_v2
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 10%] Đang nạp cửa sổ nhật ký ứng dụng... | Khởi tạo hệ thống logging...
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang kết nối cơ sở dữ liệu MySQL... | Hệ thống đang tự động phục hồi dịch vụ dữ liệu...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [core.__init__] START
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [core.__init__] Creating CoreWorker...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [core.__init__] CoreWorker created. Connecting to MySQL...
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang kết nối cơ sở dữ liệu MySQL... | Đang tự động phục hồi dịch vụ dữ liệu...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [connect_to_mysql] Calling connect_mysql_from_log...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [connect_mysql_from_log] Reading config from C:\Users\VDM\AppData\Local\MBC_Vision_Inspector\mysql_config.log
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang chờ dịch vụ MySQL Server sẵn sàng... (1/40) | Hệ thống đang tự động phục hồi kết nối dữ liệu sau khi bật nguồn...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [connect_mysql_from_log] Success to connect mysql on attempt 1 (host=127.0.0.1, ssl_disabled=True)
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 45%] Kết nối cơ sở dữ liệu MySQL thành công! | Dịch vụ MySQL Server đã sẵn sàng hoạt động.
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [connect_to_mysql] connect_mysql_from_log returned: <mysql.connector.connection.MySQLConnection object at 0x00000222236BE480>
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [connect_to_mysql] Creating default table...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [connect_to_mysql] Kết nối MySQL thành công (Chế độ Manual theo thiết lập người dùng)
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [core.__init__] connect_to_mysql done. connect_result=<mysql.connector.connection.MySQLConnection object at 0x00000222236BE480>
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: Success to initialize connections
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 50%] Đang nạp cấu hình giao tiếp PLC... | Kiểm tra thông số Keyence Ethernet...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [core.__init__] init_plc_data...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: PLC Simulation via Log Mode ACTIVE [indirect_from_log=True] for KEYENCE (192.168.42.37:8501)
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [core.__init__] Connecting trigger signal...
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 60%] Đang nạp danh mục sản phẩm và Item Code... | Đồng bộ danh sách sản phẩm...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [core.__init__] collect_dict_item...
+2026-12-08 15:19:05 [WARNING] legion.module_2.main_core: Mode Manual Login or No Connection
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 70%] Đang cấu hình kịch bản tự động hóa... | Nạp System Action Configs...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [core.__init__] reload_system_action_configs...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: System action configs reloaded successfully: ['RESTART', 'CLOSE']
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [core.__init__] DONE
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 72%] Đang xác thực bản quyền phần mềm... | Kiểm tra USB Hardware Key...
+2026-12-08 15:19:05 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 75%] Đang khởi động giám sát tín hiệu nền... | Kích hoạt luồng CoreWorker & Watchdog...
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: Success to start monitoring
+2026-12-08 15:19:05 [INFO] legion.module_2.main_core: [CoreWorker] Running in thread: Dummy-1
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 78%] Đang khởi tạo giao diện điều khiển... | Chuẩn bị màn hình chính...
+2026-12-08 15:19:05 [INFO] legion.module_2.hardware_key_guard: HardwareKeyGuard đã khởi động. Tần số quét định kỳ: 180 - 300 giây (3-5 phút).
+2026-12-08 15:19:05 [INFO] legion.module_2.run: HardwareKeyGuard đã được khởi động.
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 80%] Đang nạp cấu hình hiển thị và mô hình AI... | Khởi tạo thiết bị đồ họa, Camera và Workspace...
+2026-12-08 15:19:05 [INFO] legion.module_2.startup_splash: [SplashProgress 100%] Khởi tạo hệ thống thành công! | Đang mở giao diện điều khiển chính...
+2026-12-08 15:19:23 [INFO] legion.module_2.main_core: Success to write data save default: 50-E22AA-A, tbnq_plate_b
+2026-12-08 15:19:23 [INFO] legion.module_3.main_thread: Khởi động Legion Vision App - ItemCode: 50-E22AA-A
+2026-12-08 15:19:23 [INFO] legion.module_3.main_core: Select database: tbnq_plate_b
+2026-12-08 15:19:23 [INFO] legion.module_3.main_core: Get item code id: 50-E22AA-A
+2026-12-08 15:19:23 [INFO] legion.module_3.main_core: Get camera records for item code: 1
+2026-12-08 15:19:23 [INFO] legion.module_3.main_thread: Found 3 cameras for item code: 50-E22AA-A
+2026-12-08 15:19:23 [INFO] legion.module_3.main_core: Get models for camera: 1
+2026-12-08 15:19:23 [INFO] legion.module_3.main_core: Get models for camera: 2
+2026-12-08 15:19:23 [INFO] legion.module_3.main_core: Get models for camera: 3
+2026-12-08 15:19:23 [INFO] legion.module_3.main_thread: Setting up camera: 1 (ID: 1)
+2026-12-08 15:19:23 [INFO] legion.module_3.main_core: Get models for camera: 1
+2026-12-08 15:19:23 [INFO] legion.module_3.main_thread: Found 5 models for camera 1
+2026-12-08 15:19:23 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-1') (camera_id=1, model_id=1)
+2026-12-08 15:19:23 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\0f726c93_PLATE_B_CAMERA_1_MODEL_1_11_11_2026.pt' device='cuda:0-NVIDIA GeForce RTX 3080' imgsz=640 conf=0.12
+2026-12-08 15:19:27 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cuda:0 in 3698.6 ms
+2026-12-08 15:19:27 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-08 15:19:27 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 15:19:27 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-2') (camera_id=1, model_id=2)
+2026-12-08 15:19:27 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 15:19:28 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 406.1 ms
+2026-12-08 15:19:28 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-08 15:19:28 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 15:19:28 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-3') (camera_id=1, model_id=3)
+2026-12-08 15:19:28 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.1
+2026-12-08 15:19:28 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 315.7 ms
+2026-12-08 15:19:28 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-08 15:19:28 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 15:19:28 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-4') (camera_id=1, model_id=4)
+2026-12-08 15:19:28 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.23
+2026-12-08 15:19:29 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 304.1 ms
+2026-12-08 15:19:29 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-08 15:19:29 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 15:19:29 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-5') (camera_id=1, model_id=5)
+2026-12-08 15:19:29 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\806601d5_PLATE_B_CAMERA_1_MODEL_REST_15_11_2026.pt' device='cpu' imgsz=640 conf=0.11
+2026-12-08 15:19:29 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 342.5 ms
+2026-12-08 15:19:29 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-08 15:19:29 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 15:19:30 [INFO] legion.module_3.main_core: [built-in-camera-1] Khởi tạo giao diện theo mode_key kích lần cuối: 'Auto 3'
+2026-12-08 15:19:30 [INFO] legion.module_3.main_thread: Camera 1 initialization completed
+2026-12-08 15:19:30 [INFO] legion.module_3.main_thread: Setting up camera: 2 (ID: 2)
+2026-12-08 15:19:30 [INFO] legion.module_3.main_core: Get models for camera: 2
+2026-12-08 15:19:30 [INFO] legion.module_3.main_thread: Found 4 models for camera 2
+2026-12-08 15:19:30 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-1') (camera_id=2, model_id=1)
+2026-12-08 15:19:30 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\e5c699b6_PLATE_B_CAMERA_2_MODEL_1_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 15:19:30 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 337.3 ms
+2026-12-08 15:19:30 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-08 15:19:30 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 15:19:30 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-2', 'model-2') (camera_id=2, model_id=2)
+2026-12-08 15:19:30 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\e437da0e_PLATE_B_CAMERA_2_MODEL_2_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 15:19:31 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 331.1 ms
+2026-12-08 15:19:31 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-08 15:19:31 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 15:19:31 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-3') (camera_id=2, model_id=3)
+2026-12-08 15:19:31 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\0db96821_PLATE_B_CAMERA_2_MODEL_3_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 15:19:31 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 320.9 ms
+2026-12-08 15:19:31 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-08 15:19:31 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 15:19:32 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-4') (camera_id=2, model_id=4)
+2026-12-08 15:19:32 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\928b10bf_PLATE_B_CAMERA_2_MODEL_4_28_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 15:19:32 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 320.8 ms
+2026-12-08 15:19:32 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-08 15:19:32 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 15:19:32 [INFO] legion.module_3.main_thread: Camera 2 initialization completed
+2026-12-08 15:19:32 [INFO] legion.module_3.main_thread: Setting up camera: 3 (ID: 3)
+2026-12-08 15:19:32 [INFO] legion.module_3.main_core: Get models for camera: 3
+2026-12-08 15:19:32 [INFO] legion.module_3.main_thread: Found 1 models for camera 3
+2026-12-08 15:19:32 [INFO] legion.module_3.handle_option_models: Loaded 3 geometric tasks (active: 3, disabled: 0) for key_model=('camera-3', 'model-1') (camera_id=3, model_id=1)
+2026-12-08 15:19:32 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Bounding Box' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\5378d93e_PLATE_B_CAMERA_3_MODEL_ALL_04_12_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-08 15:19:33 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 296.7 ms
+2026-12-08 15:19:33 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-08 15:19:33 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [built-in-camera-3] Khởi tạo giao diện theo mode_key kích lần cuối: 'Auto 3'
+2026-12-08 15:19:33 [INFO] legion.module_3.main_thread: Camera 3 initialization completed
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [built-in-camera-1] Auto-restoring mode from last kick: 'Auto 3' (saved at 2026-12-02 13:08:18, item: 50-E22AA-A, fallback was 'Auto 1')
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [built-in-camera-2] Sử dụng mode mặc định ban đầu: 'Auto 1'
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [built-in-camera-3] Auto-restoring mode from last kick: 'Auto 3' (saved at 2026-11-28 14:56:55, item: 50-E22AA-A, fallback was 'Auto 1')
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=ALL, count=3)
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=ALL)
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [set_index_user] Bỏ qua set UserSet3 (Mode: Auto 3) cho camera-1 vì camera chưa mở hoặc chưa kết nối phần cứng
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [built-in-camera-1] Tải thành công mode 'Auto 3': 5 shots, mapping={'1': '1', '2': '2', '3': '3', '4': '4', '5': '5'}
+2026-12-08 15:19:33 [DEBUG] legion.module_3.main_core: [built-in-camera-1] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 3'
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-1, count=3)
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-1)
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [set_index_user] Bỏ qua set UserSet3 (Mode: Auto 3) cho camera-3 vì camera chưa mở hoặc chưa kết nối phần cứng
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [built-in-camera-3] Tải thành công mode 'Auto 3': 4 shots, mapping={'1': '1', '2': '1', '3': '1', '4': '1'}
+2026-12-08 15:19:33 [DEBUG] legion.module_3.main_core: [built-in-camera-3] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 3'
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-3, count=3)
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-3)
+2026-12-08 15:19:33 [INFO] legion.module_3.main_core: [PLCWorkerModeAuto1] Running in thread: Dummy-3
+2026-12-08 15:23:47 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:27:58 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:32:45 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:35:58 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:39:00 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:42:29 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:45:32 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:49:43 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-08 15:49:48 [INFO] legion.module_2.hardware_key_guard: HardwareKeyGuard đã dừng.
+2026-12-08 15:49:49 [INFO] legion.module_2.main_core: Stopping CoreWorker...
+2026-12-08 15:49:49 [INFO] legion.module_2.main_core: No instance of pyuic6_instance found to close
+2026-12-08 15:49:49 [INFO] legion.module_2.main_core: Success to stop monitoring

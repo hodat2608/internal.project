@@ -109,6 +109,8 @@ class VisualBoxCanvas(QtWidgets.QWidget):
         self.math_op = 'NONE'
         self.math_val = '0'
         self.instance_scope = '1_VS_1'
+        self.display_unit = 'px'
+        self.mm_per_pixel = 0.2645833
 
         # Tọa độ và kích thước của 2 box
         self.box1_rect = QRectF(40, 50, 180, 130)
@@ -125,6 +127,37 @@ class VisualBoxCanvas(QtWidgets.QWidget):
         self.is_dragging = False
 
         self.resize_handle_size = 18.0
+
+    def set_unit_config(self, display_unit: str = 'px', mm_per_pixel: float = 0.2645833):
+        """Cập nhật đơn vị hiển thị ('px' hoặc 'mm') và hệ số mm/px cho Canvas (tọa độ lõi luôn là pixel)."""
+        u = str(display_unit or 'px').strip().lower()
+        self.display_unit = u if u in ('px', 'mm') else 'px'
+        try:
+            k = float(mm_per_pixel)
+            self.mm_per_pixel = k if k > 0 else 0.2645833
+        except (ValueError, TypeError):
+            self.mm_per_pixel = 0.2645833
+        self.update()
+
+    def _fmt_len(self, px_val: float, signed: bool = False, int_px: bool = False, with_unit: bool = True) -> str:
+        """Định dạng độ dài/tọa độ từ pixel gốc sang px hoặc mm để hiển thị trên Canvas."""
+        if self.display_unit == 'mm':
+            v = float(px_val) * self.mm_per_pixel
+            num = f"{v:+.2f}" if signed else f"{v:.2f}"
+            return f"{num} mm" if with_unit else num
+        if int_px:
+            iv = int(round(px_val))
+            num = f"{iv:+d}" if signed else f"{iv}"
+        else:
+            num = f"{float(px_val):+.1f}" if signed else f"{float(px_val):.1f}"
+        return f"{num} px" if with_unit else num
+
+    def _fmt_compact(self, px_val: float, signed: bool = False) -> str:
+        """Định dạng gọn không khoảng trắng (VD: 12.5px hoặc 3.31mm)."""
+        if self.display_unit == 'mm':
+            v = float(px_val) * self.mm_per_pixel
+            return f"{v:+.2f}mm" if signed else f"{v:.2f}mm"
+        return f"{float(px_val):+.1f}px" if signed else f"{float(px_val):.1f}px"
 
     def wheelEvent(self, event):
         # Cho phép sự kiện cuộn chuột chuyển tiếp lên QScrollArea bao ngoài một cách mượt mà
@@ -421,14 +454,16 @@ class VisualBoxCanvas(QtWidgets.QWidget):
             painter.drawLine(x, 0, x, 6)
             if x >= 160:
                 painter.setPen(QColor("#64748b"))
-                painter.drawText(QRectF(x - 25, 4, 50, 12), Qt.AlignCenter, f"{x}")
+                tick_lbl = f"{x * self.mm_per_pixel:.1f}" if self.display_unit == 'mm' else f"{x}"
+                painter.drawText(QRectF(x - 28, 4, 56, 12), Qt.AlignCenter, tick_lbl)
 
         # Trục Y: vạch chia mỗi 100px
         for y in range(100, h - 20, 100):
             painter.setPen(QPen(QColor("#94a3b8"), 1.2))
             painter.drawLine(0, y, 6, y)
             painter.setPen(QColor("#64748b"))
-            painter.drawText(QRectF(8, y - 7, 35, 14), Qt.AlignLeft | Qt.AlignVCenter, f"{y}")
+            tick_lbl = f"{y * self.mm_per_pixel:.1f}" if self.display_unit == 'mm' else f"{y}"
+            painter.drawText(QRectF(8, y - 7, 46, 14), Qt.AlignLeft | Qt.AlignVCenter, tick_lbl)
 
         # 5. Panel Gizmo Hệ Trục Tọa Độ tại góc trên bên trái (x=10, y=8, w=146, h=58)
         panel_rect = QRectF(10, 8, 146, 58)
@@ -476,7 +511,8 @@ class VisualBoxCanvas(QtWidgets.QWidget):
         painter.setPen(QColor("#475569"))
         painter.drawText(QRectF(74, 23, 78, 12), Qt.AlignLeft, "X: 0 → Width")
         painter.drawText(QRectF(74, 35, 78, 12), Qt.AlignLeft, "Y: 0 ↓ Height")
-        painter.drawText(QRectF(74, 47, 78, 12), Qt.AlignLeft, "Unit: Pixel (px)")
+        unit_caption = "Unit: Millimeter (mm)" if self.display_unit == 'mm' else "Unit: Pixel (px)"
+        painter.drawText(QRectF(74, 47, 86, 12), Qt.AlignLeft, unit_caption)
 
     def _paint_top_status_badge(self, painter: QPainter, width: int, status_text: str, is_pass: bool):
         """Hiển thị ô vuông Status phán định ở phía trên Canvas, tự động tính bề rộng chính xác để không bao giờ bị khuyết chữ OK/NG."""
@@ -738,8 +774,8 @@ class VisualBoxCanvas(QtWidgets.QWidget):
                 painter.drawEllipse(p1, 5, 5)
                 painter.drawEllipse(p2, 5, 5)
 
-                # Mini tag d = ... px nhỏ gọn hiển thị ngay cạnh nét đứt (không che lấp cạnh)
-                d_txt = f"{dist_label}: {dist_val:.1f}px"
+                # Mini tag d = ... px/mm nhỏ gọn hiển thị ngay cạnh nét đứt (không che lấp cạnh)
+                d_txt = f"{dist_label}: {self._fmt_compact(dist_val)}"
                 painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
                 tw_m = max(58.0, float(len(d_txt) * 6.8 + 12))
                 th_m = 18.0
@@ -766,7 +802,7 @@ class VisualBoxCanvas(QtWidgets.QWidget):
                     op_title = "DISTANCE Y (ΔY)"
                 else:
                     op_title = "DISTANCE (EUCLID)"
-                status_text = f"{op_title} [{self.selected_param_1} ➔ {self.selected_param_2}]: {dist_val:.1f}px {comp_op} {thresh:.1f}px  ➔  {res_txt}"
+                status_text = f"{op_title} [{self.selected_param_1} ➔ {self.selected_param_2}]: {self._fmt_compact(dist_val)} {comp_op} {self._fmt_compact(thresh)}  ➔  {res_txt}"
                 self._paint_top_status_badge(painter, w, status_text, pair_pass)
 
             else:
@@ -777,17 +813,17 @@ class VisualBoxCanvas(QtWidgets.QWidget):
                 else:
                     p2 = self._get_hotspot_point(self.box2_rect, self.selected_param_2)
 
-                # TÍNH TOÁN GIÁ TRỊ THỰC TẾ THỜI GIAN THỰC (LIVE UPDATE) KHI KÉO THẢ BOX
+                # TÍNH TOÁN GIÁ TRỊ THỰC TẾ THỜI GIAN THỰC (LIVE UPDATE) KHI KÉO THẢ BOX (luôn tính trên gốc Pixel)
                 lhs_val = self._get_param_value(self.box1_rect, self.selected_param_1)
                 if self.target_type == 'LABEL':
                     rhs_base = self._get_param_value(self.box2_rect, self.selected_param_2)
-                    rhs_display = f"{self.selected_param_2}({rhs_base:.1f}px)"
+                    rhs_display = f"{self.selected_param_2}({self._fmt_compact(rhs_base)})"
                 else:
                     try:
                         rhs_base = float(self.math_val)
                     except Exception:
                         rhs_base = 0.0
-                    rhs_display = f"CONSTANT({rhs_base:.1f}px)"
+                    rhs_display = f"CONSTANT({self._fmt_compact(rhs_base)})"
 
                 try:
                     offset_num = float(self.math_val) if self.target_type == 'LABEL' else 0.0
@@ -800,7 +836,10 @@ class VisualBoxCanvas(QtWidgets.QWidget):
                     elif self.math_op == '*': rhs_val = rhs_base * offset_num
                     elif self.math_op == '/': rhs_val = rhs_base / offset_num if abs(offset_num) > 1e-6 else rhs_base
                     else: rhs_val = rhs_base
-                    math_display = f" {self.math_op} {offset_num:.1f}px"
+                    if self.math_op in ('+', '-'):
+                        math_display = f" {self.math_op} {self._fmt_compact(offset_num)}"
+                    else:
+                        math_display = f" {self.math_op} {offset_num:g}"
                 else:
                     rhs_val = rhs_base
                     math_display = ""
@@ -827,12 +866,12 @@ class VisualBoxCanvas(QtWidgets.QWidget):
                 painter.drawEllipse(p1, 5, 5)
                 painter.drawEllipse(p2, 5, 5)
 
-                # Mini tag Δ = ... px nhỏ gọn cạnh nét đứt (không che lấp 2 box)
+                # Mini tag Δ = ... px/mm nhỏ gọn cạnh nét đứt (không che lấp 2 box)
                 line_len = math.hypot(p1.x() - p2.x(), p1.y() - p2.y())
                 if line_len > 40:
                     mid_p = QPointF((p1.x() + p2.x()) / 2, (p1.y() + p2.y()) / 2)
                     delta_v = lhs_val - rhs_val
-                    delta_txt = f"Δ = {delta_v:+.1f}px"
+                    delta_txt = f"Δ = {self._fmt_compact(delta_v, signed=True)}"
                     painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
                     tw_m = max(56.0, float(len(delta_txt) * 6.8 + 10))
                     th_m = 18.0
@@ -850,13 +889,13 @@ class VisualBoxCanvas(QtWidgets.QWidget):
                         self._paint_box(painter, self.box1_rect, 1, self.label_1_name, QColor("#2563eb"), self.selected_param_1)
                     else:
                         is_const = (self.target_type == 'CONSTANT')
-                        lbl2_txt = f"CONSTANT: {self.math_val}" if is_const else self.label_2_name
+                        lbl2_txt = f"CONSTANT: {self._fmt_compact(rhs_base)}" if is_const else self.label_2_name
                         color2 = QColor("#7c3aed") if is_const else QColor("#ea580c")
                         self._paint_box(painter, self.box2_rect, 2, lbl2_txt, color2, self.selected_param_2, is_constant=is_const)
 
                 # Badge đặt phía trên, xa 2 box
                 res_txt = 'VALID (OK)' if pair_pass else 'VIOLATION (NG)'
-                status_text = f"COORDINATE: {self.selected_param_1}({lhs_val:.1f}px) {self.operator_str} {rhs_display}{math_display}  ➔  {res_txt}"
+                status_text = f"COORDINATE: {self.selected_param_1}({self._fmt_compact(lhs_val)}) {self.operator_str} {rhs_display}{math_display}  ➔  {res_txt}"
                 self._paint_top_status_badge(painter, w, status_text, pair_pass)
 
         # 4. HUD Banner hiển thị Pixel thời gian thực khi kéo to thu nhỏ hoặc di chuyển
@@ -937,19 +976,27 @@ class VisualBoxCanvas(QtWidgets.QWidget):
             target_rect = self.box1_rect if box_idx == 1 else self.box2_rect
 
             if action_type == 'RESIZE':
-                w_now = int(target_rect.width())
-                h_now = int(target_rect.height())
-                dw = int(w_now - self.initial_box_rect.width())
-                dh = int(h_now - self.initial_box_rect.height())
-                hud_text = f"📐 RESIZING LABEL {box_idx}: {w_now} × {h_now} px  (Delta: ΔW {dw:+d} px, ΔH {dh:+d} px)"
+                w_now = target_rect.width()
+                h_now = target_rect.height()
+                dw = w_now - self.initial_box_rect.width()
+                dh = h_now - self.initial_box_rect.height()
+                u_lbl = "mm" if self.display_unit == 'mm' else "px"
+                hud_text = (
+                    f"📐 RESIZING LABEL {box_idx}: {self._fmt_len(w_now, int_px=True, with_unit=False)} × "
+                    f"{self._fmt_len(h_now, int_px=True, with_unit=False)} {u_lbl}  "
+                    f"(Delta: ΔW {self._fmt_len(dw, signed=True, int_px=True)}, ΔH {self._fmt_len(dh, signed=True, int_px=True)})"
+                )
                 hud_color = QColor("#b45309")
                 border_color = QColor("#f59e0b")
             elif action_type in ('DRAG', 'HOTSPOT_OR_DRAG') and self.is_dragging:
-                x_now = int(target_rect.x())
-                y_now = int(target_rect.y())
-                dx = int(x_now - self.initial_box_rect.x())
-                dy = int(y_now - self.initial_box_rect.y())
-                hud_text = f"📍 MOVING LABEL {box_idx}: X = {x_now} px, Y = {y_now} px  (Offset: ΔX {dx:+d} px, ΔY {dy:+d} px)"
+                x_now = target_rect.x()
+                y_now = target_rect.y()
+                dx = x_now - self.initial_box_rect.x()
+                dy = y_now - self.initial_box_rect.y()
+                hud_text = (
+                    f"📍 MOVING LABEL {box_idx}: X = {self._fmt_len(x_now, int_px=True)}, Y = {self._fmt_len(y_now, int_px=True)}  "
+                    f"(Offset: ΔX {self._fmt_len(dx, signed=True, int_px=True)}, ΔY {self._fmt_len(dy, signed=True, int_px=True)})"
+                )
                 hud_color = QColor("#1d4ed8")
                 border_color = QColor("#3b82f6")
             else:
@@ -1066,7 +1113,7 @@ class VisualBoxCanvas(QtWidgets.QWidget):
             painter.drawLine(QPointF(rect.right() - 6, dim_y), QPointF(rect.right() - 12, dim_y + 4))
             painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
             painter.setPen(QColor("#15803d"))
-            painter.drawText(QRectF(rect.left(), dim_y - 14, rect.width(), 14), Qt.AlignCenter, f"↔ WIDTH: {cur_w} px")
+            painter.drawText(QRectF(rect.left(), dim_y - 14, rect.width(), 14), Qt.AlignCenter, f"↔ WIDTH: {self._fmt_len(cur_w, int_px=True)}")
 
         elif selected_param == 'HEIGHT':
             dim_x = rect.left() + 26
@@ -1078,7 +1125,7 @@ class VisualBoxCanvas(QtWidgets.QWidget):
             painter.drawLine(QPointF(dim_x, rect.bottom() - 28), QPointF(dim_x + 4, rect.bottom() - 34))
             painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
             painter.setPen(QColor("#15803d"))
-            painter.drawText(QRectF(dim_x + 4, rect.center().y() - 10, rect.width() - dim_x - 10, 20), Qt.AlignLeft, f"↕ HEIGHT:\n{cur_h} px")
+            painter.drawText(QRectF(dim_x + 4, rect.center().y() - 10, rect.width() - dim_x - 10, 20), Qt.AlignLeft, f"↕ HEIGHT:\n{self._fmt_len(cur_h, int_px=True)}")
 
         # Cạnh đang chọn text ở giữa hoặc custom status
         painter.setFont(QFont("Segoe UI", 10, QFont.Bold if custom_status else QFont.Normal))
@@ -1122,7 +1169,12 @@ class VisualBoxCanvas(QtWidgets.QWidget):
         painter.drawRoundedRect(size_badge_rect, 4, 4)
         painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
         painter.setPen(text_color)
-        painter.drawText(size_badge_rect, Qt.AlignCenter, f"📐 {cur_w} × {cur_h} px  (X:{cur_x}, Y:{cur_y})")
+        u_lbl = "mm" if self.display_unit == 'mm' else "px"
+        w_s = self._fmt_len(cur_w, int_px=True, with_unit=False)
+        h_s = self._fmt_len(cur_h, int_px=True, with_unit=False)
+        x_s = self._fmt_len(cur_x, int_px=True, with_unit=False)
+        y_s = self._fmt_len(cur_y, int_px=True, with_unit=False)
+        painter.drawText(size_badge_rect, Qt.AlignCenter, f"📐 {w_s} × {h_s} {u_lbl}  (X:{x_s}, Y:{y_s})")
 
     # ─────────────────────────────────────────────────────────────────────────
     # Xử lý Tương tác Chuột: Drag Move & Resize Co Giãn
@@ -1434,6 +1486,9 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
 
         self.editing_rule_index: Optional[int] = None
         self._is_populating = False
+        self._updating_unit = False
+        self._current_display_unit = 'px'
+        self._current_mm_per_px = 0.2645833
 
         title_suffix = f" [Model ID: {self.model_id}]" if self.model_id else ""
         self.setWindowTitle(f"Geometric Task Editor-{title_suffix}")
@@ -1492,6 +1547,17 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
         self.chk_task_enabled.setChecked(True)
         self.chk_task_enabled.setStyleSheet("color: #15803d; font-weight: bold;")
         row1.addWidget(self.chk_task_enabled)
+
+        row1.addSpacing(14)
+        self.chk_show_overlay_text = QtWidgets.QCheckBox("Hiển thị kết quả tính toán")
+        self.chk_show_overlay_text.setChecked(True)
+        self.chk_show_overlay_text.setStyleSheet("color: #0369a1; font-weight: 600;")
+        self.chk_show_overlay_text.setToolTip(
+            "Tích chọn để vẽ (putText) chuỗi dữ liệu kết quả đo của Task này trực tiếp lên ảnh.\n"
+            "Bỏ tích để ẩn chữ trên ảnh khi 1 Model dùng nhiều Task (tránh che đối tượng); "
+            "kết quả vẫn luôn hiển thị đầy đủ trên bảng INSPECTION HUD."
+        )
+        row1.addWidget(self.chk_show_overlay_text)
 
         row1.addSpacing(24)
         lbl_task_type = QtWidgets.QLabel("Loại Task:")
@@ -1565,6 +1631,104 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
         vlayout_task.addLayout(row2)
 
         content_layout.addWidget(group_task)
+
+        # 1B. GROUPBOX QUY ĐỔI & ĐƠN VỊ HIỂN THỊ (QUICK CONVERT: PIXEL ⇄ MILLIMETER & DPI)
+        group_unit = QtWidgets.QGroupBox("📏 Quy Đổi && Đơn Vị Hiển Thị (Quick Convert: Pixel ⇄ Millimeter)")
+        vlayout_unit = QtWidgets.QVBoxLayout(group_unit)
+        vlayout_unit.setSpacing(8)
+        vlayout_unit.setContentsMargins(12, 14, 12, 10)
+
+        # Hàng 1: Option 1 (1 px = ? mm) + Option 3 (Đơn vị hiển thị: Pixel / Millimeter)
+        u_row1 = QtWidgets.QHBoxLayout()
+        u_row1.setSpacing(10)
+
+        lbl_px_cap = QtWidgets.QLabel("PIXELS (PX):")
+        lbl_px_cap.setStyleSheet("font-weight: 700; color: #475569;")
+        u_row1.addWidget(lbl_px_cap)
+
+        self.line_ref_px = QtWidgets.QLineEdit("1")
+        self.line_ref_px.setReadOnly(True)
+        self.line_ref_px.setAlignment(Qt.AlignCenter)
+        self.line_ref_px.setFixedWidth(72)
+        self.line_ref_px.setStyleSheet(
+            "background-color: #f8fafc; color: #0f172a; font-weight: bold; "
+            "border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px;"
+        )
+        u_row1.addWidget(self.line_ref_px)
+
+        lbl_eq = QtWidgets.QLabel("=")
+        lbl_eq.setStyleSheet("font-weight: 700; font-size: 12pt; color: #334155;")
+        u_row1.addWidget(lbl_eq)
+
+        lbl_mm_cap = QtWidgets.QLabel("MILLIMETERS (MM):")
+        lbl_mm_cap.setStyleSheet("font-weight: 700; color: #475569;")
+        u_row1.addWidget(lbl_mm_cap)
+
+        self.spin_mm_per_px = QtWidgets.QDoubleSpinBox()
+        self.spin_mm_per_px.setDecimals(7)
+        self.spin_mm_per_px.setRange(0.0000001, 1000.0)
+        self.spin_mm_per_px.setSingleStep(0.001)
+        self.spin_mm_per_px.setValue(0.2645833)
+        self.spin_mm_per_px.setFixedWidth(155)
+        self.spin_mm_per_px.setToolTip(
+            "Hệ số quy đổi thực tế: 1 pixel bằng bao nhiêu mm.\n"
+            "Mặc định theo chuẩn quốc tế: 1 px = 0.2645833 mm (tại 96 DPI).\n"
+            "Có thể nhập trực tiếp giá trị đo thực tế từ thước/mẫu chuẩn trên camera."
+        )
+        u_row1.addWidget(self.spin_mm_per_px)
+
+        u_row1.addSpacing(26)
+        lbl_unit_sel = QtWidgets.QLabel("Đơn vị hiển thị:")
+        lbl_unit_sel.setStyleSheet("font-weight: 700; color: #0f172a;")
+        u_row1.addWidget(lbl_unit_sel)
+
+        self.combo_display_unit = QtWidgets.QComboBox()
+        self.combo_display_unit.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToContents)
+        self.combo_display_unit.setMinimumWidth(165)
+        self.combo_display_unit.addItem("Pixel (px)", "px")
+        self.combo_display_unit.addItem("Millimeter (mm)", "mm")
+        self.combo_display_unit.setToolTip(
+            "Chọn đơn vị hiển thị cho mô hình đồ họa, bảng Rules, kết quả vẽ lên ảnh và HUD.\n"
+            "Lưu ý: Mọi tọa độ và phép tính lõi trong hệ thống luôn lấy Pixel làm gốc."
+        )
+        u_row1.addWidget(self.combo_display_unit)
+        u_row1.addStretch()
+        vlayout_unit.addLayout(u_row1)
+
+        # Hàng 2: Option 2 (DPI + 5 nút preset 72, 96, 150, 300, 600 giống mẫu QUICK CONVERT)
+        u_row2 = QtWidgets.QHBoxLayout()
+        u_row2.setSpacing(8)
+
+        lbl_dpi_cap = QtWidgets.QLabel("DPI:")
+        lbl_dpi_cap.setStyleSheet("font-weight: 700; color: #475569;")
+        lbl_dpi_cap.setFixedWidth(36)
+        u_row2.addWidget(lbl_dpi_cap)
+
+        self.spin_dpi = QtWidgets.QSpinBox()
+        self.spin_dpi.setRange(1, 10000)
+        self.spin_dpi.setValue(96)
+        self.spin_dpi.setAlignment(Qt.AlignCenter)
+        self.spin_dpi.setFixedWidth(84)
+        self.spin_dpi.setToolTip("Mật độ điểm ảnh DPI (1 inch = 25.4 mm ⇒ 1 px = 25.4 / DPI mm).")
+        u_row2.addWidget(self.spin_dpi)
+
+        self._dpi_preset_buttons: Dict[int, QtWidgets.QPushButton] = {}
+        for dpi_v in (72, 96, 150, 300, 600):
+            btn_d = QtWidgets.QPushButton(str(dpi_v))
+            btn_d.setCursor(QtGui.QCursor(Qt.PointingHandCursor))
+            btn_d.setFixedSize(56, 28)
+            btn_d.clicked.connect(lambda _checked=False, dv=dpi_v: self._on_dpi_preset_clicked(dv))
+            self._dpi_preset_buttons[dpi_v] = btn_d
+            u_row2.addWidget(btn_d)
+
+        u_row2.addSpacing(12)
+        lbl_dpi_hint = QtWidgets.QLabel("Mặc định theo quy ước quốc tế: 96 DPI.")
+        lbl_dpi_hint.setStyleSheet("color: #64748b; font-size: 9pt; font-style: italic;")
+        u_row2.addWidget(lbl_dpi_hint)
+        u_row2.addStretch()
+        vlayout_unit.addLayout(u_row2)
+
+        content_layout.addWidget(group_unit)
 
         # 2. GROUPBOX MÔ HÌNH ĐỒ HỌA TRỰC QUAN & SOẠN THẢO LUẬT
         group_rule = QtWidgets.QGroupBox("2. Mô Hình Đồ Họa Đa Đối Tượng (Interactive Canvas)")
@@ -1861,6 +2025,7 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
         # Chống hover trắng và thiết lập View chuẩn cho tất cả Combobox
         all_combos = [
             self.combo_label_1, self.combo_label_2, self.combo_task_type, self.combo_logic,
+            self.combo_display_unit,
             self.combo_instance_scope, self.combo_param_1, self.combo_operator,
             self.combo_target_type, self.combo_param_2, self.combo_math_op, self.combo_true_result
         ]
@@ -1879,6 +2044,11 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
                 le.setStyleSheet("background-color: transparent; color: #0f172a; padding: 0px 4px; border: none;")
 
         # KẾT NỐI SIGNALS
+        self.spin_dpi.valueChanged.connect(self._on_dpi_spin_changed)
+        self.spin_mm_per_px.valueChanged.connect(self._on_mm_per_px_changed)
+        self.combo_display_unit.currentIndexChanged.connect(self._on_display_unit_changed)
+        self._update_dpi_preset_styles(96)
+
         self.visual_canvas.hotspot_clicked.connect(self.on_canvas_hotspot_clicked)
         self.visual_canvas.box_geometry_changed.connect(self.on_box_geometry_changed)
         self.combo_label_1.currentTextChanged.connect(self.on_label_changed)
@@ -1898,6 +2068,154 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
         
         self.table_rules.cellClicked.connect(self.on_rule_row_clicked)
         self.table_rules.itemSelectionChanged.connect(self.on_rule_selection_changed)
+
+    def _update_dpi_preset_styles(self, active_dpi: int):
+        """Tô nổi bật nút preset DPI đang chọn (nền đen chữ trắng giống mẫu QUICK CONVERT)."""
+        for dv, btn in self._dpi_preset_buttons.items():
+            if dv == active_dpi:
+                btn.setStyleSheet(
+                    "QPushButton { background-color: #0f172a; color: #ffffff; border: 1.5px solid #0f172a; "
+                    "border-radius: 4px; font-weight: 700; }"
+                )
+            else:
+                btn.setStyleSheet(
+                    "QPushButton { background-color: #ffffff; color: #334155; border: 1px solid #cbd5e1; "
+                    "border-radius: 4px; font-weight: 600; } "
+                    "QPushButton:hover { background-color: #f1f5f9; border-color: #94a3b8; }"
+                )
+
+    def _on_dpi_preset_clicked(self, dpi_val: int):
+        """Chọn nhanh DPI từ dải [72, 96, 150, 300, 600] và tính tự động 1 px = 25.4 / DPI mm."""
+        self.spin_dpi.setValue(int(dpi_val))
+
+    def _on_dpi_spin_changed(self, dpi_val: int):
+        if self._updating_unit:
+            return
+        self._updating_unit = True
+        try:
+            k_mm = round(25.4 / float(max(1, dpi_val)), 7)
+            self.spin_mm_per_px.setValue(k_mm)
+            self._current_mm_per_px = k_mm
+            self._update_dpi_preset_styles(dpi_val)
+        finally:
+            self._updating_unit = False
+        self._sync_unit_display(unit_toggled=False)
+
+    def _on_mm_per_px_changed(self, val: float):
+        if self._updating_unit:
+            return
+        self._updating_unit = True
+        try:
+            k_mm = float(val) if val > 0 else 0.2645833
+            self._current_mm_per_px = k_mm
+            # Kiểm tra xem có trùng mốc DPI preset nào không để highlight tương ứng
+            matched_dpi = -1
+            for dv in (72, 96, 150, 300, 600):
+                if abs(k_mm - (25.4 / float(dv))) < 1e-5:
+                    matched_dpi = dv
+                    break
+            self._update_dpi_preset_styles(matched_dpi)
+        finally:
+            self._updating_unit = False
+        self._sync_unit_display(unit_toggled=False)
+
+    def _on_display_unit_changed(self, _idx: int):
+        if self._updating_unit:
+            return
+        self._sync_unit_display(unit_toggled=True)
+
+    def _is_linear_math_value(self, op: str = None, target_type: str = None, math_op: str = None) -> bool:
+        """Trả về True nếu ô line_math_val là đại lượng độ dài/tọa độ (px/mm), False nếu là hệ số nhân/chia vô hướng."""
+        op_u = str(op if op is not None else (self.combo_operator.currentData() or '<')).upper()
+        tt_u = str(target_type if target_type is not None else (self.combo_target_type.currentData() or 'LABEL')).upper()
+        mo_u = str(math_op if math_op is not None else (self.combo_math_op.currentData() or 'NONE')).upper()
+        if op_u.startswith('DIST_') or op_u in ('INSIDE', 'OUTSIDE', 'OVERLAP'):
+            return True
+        if tt_u == 'CONSTANT':
+            return True
+        if mo_u in ('*', '/'):
+            return False
+        return True
+
+    def _fmt_num_clean(self, v: float, max_dec: int = 4) -> str:
+        s = f"{float(v):.{max_dec}f}".rstrip('0').rstrip('.')
+        return s if s and s != '-0' else '0'
+
+    def _px_to_display_str(self, px_str: str, is_linear: bool = True) -> str:
+        unit = str(self.combo_display_unit.currentData() or 'px').lower()
+        if unit != 'mm' or not is_linear:
+            return str(px_str)
+        try:
+            k = float(self.spin_mm_per_px.value())
+            v_mm = float(px_str) * (k if k > 0 else 0.2645833)
+            return self._fmt_num_clean(v_mm, max_dec=4)
+        except Exception:
+            return str(px_str)
+
+    def _display_str_to_px_str(self, disp_str: str, is_linear: bool = True) -> str:
+        unit = str(self.combo_display_unit.currentData() or 'px').lower()
+        if unit != 'mm' or not is_linear:
+            return str(disp_str)
+        try:
+            k = float(self.spin_mm_per_px.value())
+            v_px = float(disp_str) / (k if k > 0 else 0.2645833)
+            return self._fmt_num_clean(v_px, max_dec=4)
+        except Exception:
+            return str(disp_str)
+
+    def _update_math_val_unit_label(self):
+        op = str(self.combo_operator.currentData() or '<').upper()
+        is_lin = self._is_linear_math_value()
+        u_tag = "mm" if (str(self.combo_display_unit.currentData() or 'px').lower() == 'mm' and is_lin) else ("px" if is_lin else "hệ số")
+        if op in ('INSIDE', 'OUTSIDE', 'OVERLAP'):
+            self.lbl_math_val.setText(f"Dung sai ({u_tag}):")
+        elif op.startswith('DIST_'):
+            self.lbl_math_val.setText(f"Ngưỡng ({u_tag}):")
+        else:
+            self.lbl_math_val.setText(f"± ({u_tag}):")
+
+    def _sync_unit_display(self, unit_toggled: bool = False):
+        """Đồng bộ hiển thị đơn vị (px ⇄ mm) trên Canvas, ô nhập ngưỡng và bảng Rules mà vẫn giữ Pixel làm gốc."""
+        old_unit = self._current_display_unit
+        new_unit = str(self.combo_display_unit.currentData() or 'px').lower()
+        k_mm = float(self.spin_mm_per_px.value())
+        if k_mm <= 0:
+            k_mm = 0.2645833
+
+        # Nếu có rule đang chọn, lấy giá trị px gốc chuẩn từ rule; nếu đang gõ dở thì quy đổi theo old_unit
+        is_lin = self._is_linear_math_value()
+        if unit_toggled and old_unit != new_unit and is_lin:
+            raw_txt = self.line_math_val.text().strip() or '0'
+            try:
+                raw_v = float(raw_txt)
+                px_v = (raw_v / k_mm) if old_unit == 'mm' else raw_v
+                new_disp = self._fmt_num_clean(px_v * k_mm, 4) if new_unit == 'mm' else self._fmt_num_clean(px_v, 4)
+                prev_pop = self._is_populating
+                self._is_populating = True
+                try:
+                    self.line_math_val.setText(new_disp)
+                finally:
+                    self._is_populating = prev_pop
+            except Exception:
+                pass
+        elif (not unit_toggled) and new_unit == 'mm' and is_lin:
+            # Người dùng đổi hệ số mm/px trong khi đang hiển thị mm -> tính lại hiển thị mm từ px gốc của rule đang chọn
+            if self.editing_rule_index is not None and 0 <= self.editing_rule_index < len(self.rules_list):
+                px_src = str(self.rules_list[self.editing_rule_index].get('math_operand_val', '0'))
+                prev_pop = self._is_populating
+                self._is_populating = True
+                try:
+                    self.line_math_val.setText(self._px_to_display_str(px_src, is_linear=True))
+                finally:
+                    self._is_populating = prev_pop
+
+        self._current_display_unit = new_unit
+        self._current_mm_per_px = k_mm
+        self._update_math_val_unit_label()
+        self.visual_canvas.set_unit_config(new_unit, k_mm)
+        if not self._is_populating:
+            self.on_form_param_changed()
+            self.refresh_rules_table()
 
     def on_reset_canvas_clicked(self):
         """Khôi phục vị trí mặc định của 2 box và cuộn thanh cuộn canvas về gốc tọa độ (0, 0)."""
@@ -2033,6 +2351,7 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
             self.line_math_val.setPlaceholderText("VD: 15.5 hoặc dung sai viền")
             self.line_math_val.setEnabled(True)
 
+        self._update_math_val_unit_label()
         self.on_form_param_changed()
 
     def populate_data(self):
@@ -2080,12 +2399,42 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
                     self.combo_logic.setCurrentIndex(idx_logic)
 
                 self.chk_task_enabled.setChecked(bool(self.task_data.get('enabled', True)))
+                self.chk_show_overlay_text.setChecked(bool(self.task_data.get('show_overlay_text', True)))
                 self.line_plc_register.setText(self.task_data.get('assign_register', ''))
                 val_state = self.task_data.get('value_state', self.task_data.get('Value_State', 1))
                 self.spin_plc_state.setValue(int(val_state if val_state is not None else 1))
                 self.spin_plc_on.setValue(int(self.task_data.get('value_bit_on', self.task_data.get('value_ok', self.task_data.get('Value_OK', 1)))))
                 self.spin_plc_off.setValue(int(self.task_data.get('value_bit_off', self.task_data.get('value_ng', self.task_data.get('Value_NG', 0)))))
 
+                # Nạp 3 thông số quy đổi đơn vị (mm_per_pixel, dpi, display_unit) từ DB
+                self._updating_unit = True
+                try:
+                    k_mm = float(self.task_data.get('mm_per_pixel', 0.2645833) or 0.2645833)
+                    if k_mm <= 0:
+                        k_mm = 0.2645833
+                    dpi_v = int(self.task_data.get('dpi', 96) or 96)
+                    if dpi_v <= 0:
+                        dpi_v = 96
+                    disp_u = str(self.task_data.get('display_unit') or 'px').strip().lower()
+                    if disp_u not in ('px', 'mm'):
+                        disp_u = 'px'
+                    self.spin_dpi.setValue(dpi_v)
+                    self.spin_mm_per_px.setValue(k_mm)
+                    idx_u = self.combo_display_unit.findData(disp_u)
+                    self.combo_display_unit.setCurrentIndex(idx_u if idx_u >= 0 else 0)
+                    self._current_display_unit = disp_u
+                    self._current_mm_per_px = k_mm
+                    matched_dpi = -1
+                    for dv in (72, 96, 150, 300, 600):
+                        if abs(k_mm - (25.4 / float(dv))) < 1e-5:
+                            matched_dpi = dv
+                            break
+                    self._update_dpi_preset_styles(matched_dpi)
+                    self.visual_canvas.set_unit_config(disp_u, k_mm)
+                finally:
+                    self._updating_unit = False
+
+            self._update_math_val_unit_label()
             self.refresh_rules_table()
 
             if self.rules_list:
@@ -2187,14 +2536,16 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
                 self.combo_math_op.setEnabled(True)
                 self.lbl_math_val.setText("± (px):")
 
-            # 5. Math Op & Value
+            # 5. Math Op & Value (dữ liệu gốc trong rule luôn là px; hiển thị lên ô nhập theo display_unit)
             m_op = rule.get('math_op', 'NONE')
             idx_mop = self.combo_math_op.findData(m_op)
             if idx_mop >= 0:
                 self.combo_math_op.setCurrentIndex(idx_mop)
-            
-            m_val = str(rule.get('math_operand_val', '0'))
-            self.line_math_val.setText(m_val)
+
+            m_val_px = str(rule.get('math_operand_val', '0'))
+            is_lin = self._is_linear_math_value(op=op, target_type=tt, math_op=m_op)
+            self.line_math_val.setText(self._px_to_display_str(m_val_px, is_linear=is_lin))
+            self._update_math_val_unit_label()
 
             # 6. Condition True Result
             c_res = rule.get('condition_true_result', 'NG')
@@ -2202,12 +2553,12 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
             if idx_cres >= 0:
                 self.combo_true_result.setCurrentIndex(idx_cres)
 
-            # 7. Đồng bộ Canvas Đồ Họa trực quan
+            # 7. Đồng bộ Canvas Đồ Họa trực quan (Canvas luôn nhận giá trị gốc px + cấu hình unit để hiển thị)
             self.visual_canvas.set_labels(lbl1, lbl2)
             self.visual_canvas.set_selected_param(1, p1)
             self.visual_canvas.set_selected_param(2, p2)
             self.visual_canvas.set_target_type(tt)
-            self.visual_canvas.set_math_info(m_op, m_val)
+            self.visual_canvas.set_math_info(m_op, m_val_px)
             self.visual_canvas.set_operator_and_result(op, c_res)
 
             # 8. Phục hồi chính xác tọa độ và kích thước 2 Box theo Rule
@@ -2264,12 +2615,15 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
         res = self.combo_true_result.currentData() or 'NG'
         tt = self.combo_target_type.currentData() or 'LABEL'
         m_op = self.combo_math_op.currentData() or 'NONE'
-        m_val = self.line_math_val.text().strip() or '0'
+        m_val_disp = self.line_math_val.text().strip() or '0'
+        is_lin = self._is_linear_math_value(op=op, target_type=tt, math_op=m_op)
+        m_val_px = self._display_str_to_px_str(m_val_disp, is_linear=is_lin)
+        self._update_math_val_unit_label()
 
         self.visual_canvas.set_selected_param(1, p1)
         self.visual_canvas.set_selected_param(2, p2)
         self.visual_canvas.set_target_type(tt)
-        self.visual_canvas.set_math_info(m_op, m_val)
+        self.visual_canvas.set_math_info(m_op, m_val_px)
         self.visual_canvas.set_operator_and_result(op, res)
 
     def on_canvas_hotspot_clicked(self, box_idx: int, param_name: str):
@@ -2307,7 +2661,10 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
         op = self.combo_operator.currentData() or '<'
         param2 = self.combo_param_2.currentData() if target_type == 'LABEL' else ''
         math_op = self.combo_math_op.currentData() or 'NONE'
-        math_val = self.line_math_val.text().strip() or '0'
+        math_val_disp = self.line_math_val.text().strip() or '0'
+        is_lin = self._is_linear_math_value(op=op, target_type=target_type, math_op=math_op)
+        # Quy đổi về đơn vị gốc Pixel (px) để lưu trữ nhất quán trong Database
+        math_val = self._display_str_to_px_str(math_val_disp, is_linear=is_lin)
         true_res = self.combo_true_result.currentData() or 'NG'
 
         if op in ('INSIDE', 'OUTSIDE', 'OVERLAP'):
@@ -2434,7 +2791,32 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
             item_scope.setForeground(QColor(scope_color))
             self.table_rules.setItem(row_idx, 1, item_scope)
 
-            desc = r.get('description') or f"{r.get('param_1', '')}({r.get('label_1', '')}) {r.get('operator', '')} {r.get('param_2', '')}({r.get('label_2', '')})"
+            rule_op = str(r.get('operator', ''))
+            cur_u = str(self.combo_display_unit.currentData() or 'px').lower()
+            u_sfx = "mm" if cur_u == 'mm' else "px"
+            raw_px_str = str(r.get('math_operand_val') if r.get('math_operand_val') not in (None, '') else r.get('min_value', 0))
+            is_lin_r = self._is_linear_math_value(op=rule_op, target_type=r.get('target_type', 'LABEL'), math_op=r.get('math_op', 'NONE'))
+            disp_val_str = self._px_to_display_str(raw_px_str, is_linear=is_lin_r)
+
+            # Hiển thị cột Biểu thức động theo đơn vị đang chọn (px hoặc mm)
+            if rule_op.startswith('DIST_X_'):
+                comp_op = rule_op.replace('DIST_X_', '')
+                desc = f"Khoảng cách ngang ΔX [{r.get('param_1', '')}({r.get('label_1', '')}) ➔ {r.get('param_2', '')}({r.get('label_2', '')})] {comp_op} {disp_val_str}{u_sfx} ➔ {r.get('condition_true_result', 'NG')}"
+            elif rule_op.startswith('DIST_Y_'):
+                comp_op = rule_op.replace('DIST_Y_', '')
+                desc = f"Khoảng cách dọc ΔY [{r.get('param_1', '')}({r.get('label_1', '')}) ➔ {r.get('param_2', '')}({r.get('label_2', '')})] {comp_op} {disp_val_str}{u_sfx} ➔ {r.get('condition_true_result', 'NG')}"
+            elif rule_op.startswith('DIST_'):
+                comp_op = rule_op.replace('DIST_', '')
+                desc = f"Khoảng cách đường thẳng [{r.get('param_1', '')}({r.get('label_1', '')}) ➔ {r.get('param_2', '')}({r.get('label_2', '')})] {comp_op} {disp_val_str}{u_sfx} ➔ {r.get('condition_true_result', 'NG')}"
+            elif cur_u == 'mm' and scope == '1_VS_1' and rule_op not in ('INSIDE', 'OUTSIDE', 'OVERLAP'):
+                lhs_s = f"{r.get('param_1', '')}({r.get('label_1', '')})"
+                rhs_s = f"{r.get('param_2', '')}({r.get('label_2', '')})" if r.get('target_type', 'LABEL') == 'LABEL' else f"CONSTANT({disp_val_str}{u_sfx})"
+                if r.get('math_op') and r.get('math_op') != 'NONE':
+                    m_sfx = u_sfx if is_lin_r else ""
+                    rhs_s += f" {r.get('math_op')} {disp_val_str}{m_sfx}"
+                desc = f"{lhs_s} {rule_op} {rhs_s} ➔ {r.get('condition_true_result', 'NG')}"
+            else:
+                desc = r.get('description') or f"{r.get('param_1', '')}({r.get('label_1', '')}) {rule_op} {r.get('param_2', '')}({r.get('label_2', '')})"
             item_desc = QtWidgets.QTableWidgetItem(desc)
             item_desc.setForeground(QColor("#0f172a"))
             self.table_rules.setItem(row_idx, 2, item_desc)
@@ -2443,25 +2825,22 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
             item_lhs.setForeground(QColor("#1e293b"))
             self.table_rules.setItem(row_idx, 3, item_lhs)
 
-            rule_op = str(r.get('operator', ''))
             if rule_op.startswith('DIST_X_'):
                 comp_op = rule_op.replace('DIST_X_', '')
-                thresh_str = str(r.get('math_operand_val') or r.get('min_value', 0))
-                rhs_info = f"Khoảng cách ngang ΔX {comp_op} {thresh_str} px [{r.get('param_2', '')}]"
+                rhs_info = f"Khoảng cách ngang ΔX {comp_op} {disp_val_str} {u_sfx} [{r.get('param_2', '')}]"
             elif rule_op.startswith('DIST_Y_'):
                 comp_op = rule_op.replace('DIST_Y_', '')
-                thresh_str = str(r.get('math_operand_val') or r.get('min_value', 0))
-                rhs_info = f"Khoảng cách dọc ΔY {comp_op} {thresh_str} px [{r.get('param_2', '')}]"
+                rhs_info = f"Khoảng cách dọc ΔY {comp_op} {disp_val_str} {u_sfx} [{r.get('param_2', '')}]"
             elif rule_op.startswith('DIST_'):
                 comp_op = rule_op.replace('DIST_', '')
-                thresh_str = str(r.get('math_operand_val') or r.get('min_value', 0))
-                rhs_info = f"Khoảng cách {comp_op} {thresh_str} px [{r.get('param_2', '')}]"
+                rhs_info = f"Khoảng cách {comp_op} {disp_val_str} {u_sfx} [{r.get('param_2', '')}]"
             else:
-                rhs_target = r.get('label_2', '') if r.get('target_type') == 'LABEL' else 'HẰNG SỐ'
+                rhs_target = r.get('label_2', '') if r.get('target_type') == 'LABEL' else f"HẰNG SỐ ({disp_val_str} {u_sfx})"
                 rhs_param_str = f"[{r.get('param_2', '')}]" if (r.get('target_type') == 'LABEL' and r.get('param_2') != 'FULL_BOX') else ''
                 rhs_info = f"{rule_op} {rhs_target} {rhs_param_str}".strip()
                 if r.get('math_op') and r.get('math_op') != 'NONE':
-                    rhs_info += f" {r.get('math_op')} {r.get('math_operand_val', '0')}"
+                    m_sfx = f" {u_sfx}" if is_lin_r else ""
+                    rhs_info += f" {r.get('math_op')} {disp_val_str}{m_sfx}"
             item_rhs = QtWidgets.QTableWidgetItem(rhs_info)
             item_rhs.setForeground(QColor("#1e293b"))
             self.table_rules.setItem(row_idx, 4, item_rhs)
@@ -2517,6 +2896,10 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
             'value_bit_off': self.spin_plc_off.value(),
             'value_ng': self.spin_plc_off.value(),
             'Value_NG': self.spin_plc_off.value(),
+            'mm_per_pixel': round(float(self.spin_mm_per_px.value()), 7),
+            'dpi': int(self.spin_dpi.value()),
+            'display_unit': str(self.combo_display_unit.currentData() or 'px').strip().lower(),
+            'show_overlay_text': self.chk_show_overlay_text.isChecked(),
         }
 
         # ─────────────────────────────────────────────────────────────

@@ -163,6 +163,9 @@ def evaluate_multishot_tasks(
         agg_mode = str(rule.get('aggregation_mode') or 'THRESHOLD_COUNT')
         min_ng_shots = int(rule.get('min_ng_shots') or 2)
         specific_shots_str = str(rule.get('specific_shots') or '')
+        cond_true_res = str(rule.get('condition_true_result') or 'NG').strip().upper()
+        if cond_true_res not in ('OK', 'NG'):
+            cond_true_res = 'NG'
 
         # 1. Lọc các box phế phẩm của target_label trong frame này
         matching_boxes = []
@@ -213,6 +216,7 @@ def evaluate_multishot_tasks(
 
             # Kiểm tra xem Shot này có nằm trong danh sách các Shot/Model tham gia kiểm tra hay không
             participating_shots_str = str(rule.get('participating_shots') or '').strip()
+            allowed_shots = set()
             if participating_shots_str:
                 allowed_shots = {int(s.strip()) for s in participating_shots_str.split(',') if s.strip().isdigit()}
                 if allowed_shots and (current_shot not in allowed_shots):
@@ -224,27 +228,56 @@ def evaluate_multishot_tasks(
 
             total_ng_shots = len(state['ng_shot_indices'])
 
-            # 4. Phán định theo Aggregation Mode
-            is_cycle_ng = False
-
-            if state['cycle_ng_confirmed']:
-                # Nếu chu kỳ này trước đó đã chốt NG thì tiếp tục giữ NG
-                is_cycle_ng = True
-            elif agg_mode == 'SPECIFIC_SHOTS':
-                # Quy tắc: Chỉ định chính xác các Shot (ví dụ: Shot 1 & Shot 2)
+            # 4. Đánh giá xem điều kiện tổng hợp chu kỳ (cond_matched) đã đạt hay chưa
+            cond_matched = False
+            if agg_mode == 'SPECIFIC_SHOTS':
                 required_shots = {int(s.strip()) for s in specific_shots_str.split(',') if s.strip().isdigit()}
                 if required_shots and required_shots.issubset(state['ng_shot_indices']):
-                    is_cycle_ng = True
-                    state['cycle_ng_confirmed'] = True
+                    cond_matched = True
             elif agg_mode == 'CONSECUTIVE':
-                # Quy tắc: Bị lỗi liên tiếp >= K shot
                 sorted_shots = sorted(state['ng_shot_indices'])
                 if _has_consecutive(sorted_shots, min_ng_shots):
-                    is_cycle_ng = True
-                    state['cycle_ng_confirmed'] = True
+                    cond_matched = True
             else:
-                # Quy tắc mặc định: THRESHOLD_COUNT (Số shot lỗi >= min_ng_shots)
+                # THRESHOLD_COUNT
                 if total_ng_shots >= min_ng_shots:
+                    cond_matched = True
+
+            # Áp dụng tùy chọn Phán định ('NG' = Đạt điều kiện => NG; 'OK' = Đạt điều kiện => OK)
+            is_cycle_ng = False
+            is_pending_ok = False
+            if cond_true_res == 'OK':
+                if cond_matched:
+                    # Đã đạt đủ điều kiện OK trong chu kỳ => chốt OK cho đến hết chu kỳ
+                    is_cycle_ng = False
+                    state['cycle_ng_confirmed'] = False
+                else:
+                    # Kiểm tra xem các shot còn lại trong chu kỳ còn khả năng đạt điều kiện OK hay không
+                    if allowed_shots:
+                        remaining_shots = {s for s in allowed_shots if s > current_shot}
+                    else:
+                        remaining_shots = set(range(current_shot + 1, cycle_shots + 1))
+
+                    if agg_mode == 'SPECIFIC_SHOTS':
+                        required_shots = {int(s.strip()) for s in specific_shots_str.split(',') if s.strip().isdigit()}
+                        # Nếu có bất kỳ shot bắt buộc nào đã đi qua (<= current_shot) mà không xuất hiện => chắc chắn NG
+                        missed_passed = any((r <= current_shot and r not in state['ng_shot_indices']) for r in required_shots)
+                        still_possible = (bool(required_shots) and not missed_passed and len(remaining_shots) > 0)
+                    elif agg_mode == 'CONSECUTIVE':
+                        potential_shots = sorted(state['ng_shot_indices'] | remaining_shots)
+                        still_possible = (len(remaining_shots) > 0 and _has_consecutive(potential_shots, min_ng_shots))
+                    else:
+                        still_possible = (len(remaining_shots) > 0 and (total_ng_shots + len(remaining_shots)) >= min_ng_shots)
+
+                    if still_possible:
+                        is_cycle_ng = False
+                        is_pending_ok = True
+                    else:
+                        is_cycle_ng = True
+                        state['cycle_ng_confirmed'] = True
+            else:
+                # Mặc định: cond_true_res == 'NG' (Đạt điều kiện chu kỳ => NG, ngược lại => OK)
+                if state['cycle_ng_confirmed'] or cond_matched:
                     is_cycle_ng = True
                     state['cycle_ng_confirmed'] = True
 
@@ -257,18 +290,26 @@ def evaluate_multishot_tasks(
         if not task_pass:
             all_pass = False
 
-        # Mô tả hiển thị HUD (Hiển thị đầy đủ tiến trình Shot và số lỗi tích lũy trong HUD)
+        # Mô tả hiển thị HUD (Hiển thị đầy đủ tiến trình Shot và trạng thái theo chế độ Phán định OK/NG)
         lbl_info = f": {target_label}" if target_label and target_label.lower() not in task_name.lower() else ""
         title_str = f"[{task_name}{lbl_info}]"
 
-        if is_cycle_ng:
-            desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Defect: {total_ng_shots} NG (Cycle NG)"
-        elif shot_has_defect:
-            desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Defect: {total_ng_shots} NG (Under Threshold {min_ng_shots})"
-        elif total_ng_shots > 0:
-            desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Defect: {total_ng_shots} NG (Keep OK)"
+        if cond_true_res == 'OK':
+            if is_cycle_ng:
+                desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Found: {total_ng_shots}/{min_ng_shots} (Cycle NG)"
+            elif is_pending_ok:
+                desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Found: {total_ng_shots}/{min_ng_shots} (Pending OK)"
+            else:
+                desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Found: {total_ng_shots}/{min_ng_shots} (Cycle OK)"
         else:
-            desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Defect: 0 NG"
+            if is_cycle_ng:
+                desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Defect: {total_ng_shots} NG (Cycle NG)"
+            elif shot_has_defect:
+                desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Defect: {total_ng_shots} NG (Under Threshold {min_ng_shots})"
+            elif total_ng_shots > 0:
+                desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Defect: {total_ng_shots} NG (Keep OK)"
+            else:
+                desc_text = f"{title_str} Shot {current_shot}/{cycle_shots} | Defect: 0 NG"
 
         # 5. Xử lý thanh ghi PLC: BẢO VỆ NG THẮNG OK TUYỆT ĐỐI (ĐỒNG BỘ HOÀN TOÀN)
         val_state = t.get('value_state', 1)

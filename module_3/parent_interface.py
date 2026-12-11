@@ -115,7 +115,7 @@ class Ui_MainWindow(object):
         self.comboBox_display_mode.setMaximumSize(QtCore.QSize(200, 16777215))
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
-        font.setPointSize(10)
+        font.setPointSize(-1)
         font.setBold(True)
         font.setWeight(75)
         self.comboBox_display_mode.setFont(font)
@@ -215,7 +215,7 @@ class Ui_MainWindow(object):
         self.comboBox_layout_mode_by.setMaximumSize(QtCore.QSize(200, 16777215))
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
-        font.setPointSize(10)
+        font.setPointSize(-1)
         font.setBold(True)
         font.setWeight(75)
         self.comboBox_layout_mode_by.setFont(font)
@@ -315,7 +315,7 @@ class Ui_MainWindow(object):
         self.comboBox_show_ui.setMaximumSize(QtCore.QSize(200, 16777215))
         font = QtGui.QFont()
         font.setFamily("Segoe UI")
-        font.setPointSize(10)
+        font.setPointSize(-1)
         font.setBold(True)
         font.setWeight(75)
         self.comboBox_show_ui.setFont(font)
@@ -411,6 +411,106 @@ class Ui_MainWindow(object):
         self.comboBox_show_ui.addItem("")
         self.comboBox_show_ui.addItem("")
         self.hlayout_mode.addWidget(self.comboBox_show_ui)
+        self.comboBox_display_HUD = QtWidgets.QComboBox(self.centralwidget)
+        self.comboBox_display_HUD.setMinimumSize(QtCore.QSize(170, 36))
+        self.comboBox_display_HUD.setMaximumSize(QtCore.QSize(200, 16777215))
+        font = QtGui.QFont()
+        font.setFamily("Segoe UI")
+        font.setPointSize(-1)
+        font.setBold(True)
+        font.setWeight(75)
+        self.comboBox_display_HUD.setFont(font)
+        self.comboBox_display_HUD.setStyleSheet("\n"
+"\n"
+"/* Khung chính của ComboBox */\n"
+"QComboBox {\n"
+"    background-color: #F8FAFC;\n"
+"    color: #334155;\n"
+"    border: 1px solid #CBD5E1;\n"
+"    border-radius: 6px;\n"
+"    padding: 6px 12px;\n"
+"    font-size: 13px;\n"
+"    min-height: 22px;\n"
+"\n"
+"}\n"
+"\n"
+"/* Hiệu ứng khi di chuột vào */\n"
+"QComboBox:hover {\n"
+"    background-color: #EEFAFF;\n"
+"    border: 1px solid #7DD3FC;\n"
+"    color: #0F172A;\n"
+"}\n"
+"\n"
+"/* Hiệu ứng khi đang mở danh sách chọn (Focus / On) */\n"
+"QComboBox:on, QComboBox:focus {\n"
+"    background-color: #FFFFFF;\n"
+"    border: 1.5px solid #0284C7;\n"
+"    color: #0F172A;\n"
+"}\n"
+"\n"
+"/* Khu vực nút bấm bên phải chứa mũi tên */\n"
+"QComboBox::drop-down {\n"
+"    subcontrol-origin: padding;\n"
+"    subcontrol-position: top right;\n"
+"    width: 28px;\n"
+"    border-left: 1px solid #E2E8F0;\n"
+"    border-top-right-radius: 6px;\n"
+"    border-bottom-right-radius: 6px;\n"
+"    background-color: transparent;\n"
+"}\n"
+"\n"
+"QComboBox::drop-down:hover {\n"
+"    background-color: #D7F2FF;\n"
+"}\n"
+"\n"
+"/* Vẽ mũi tên chỉ xuống bằng CSS thuần (Không cần file ảnh) */\n"
+"QComboBox::down-arrow {\n"
+"    width: 0px;\n"
+"    height: 0px;\n"
+"    border-left: 5px solid transparent;\n"
+"    border-right: 5px solid transparent;\n"
+"    border-top: 5px solid #475569;\n"
+"    margin-top: 2px;\n"
+"}\n"
+"\n"
+"QComboBox::down-arrow:hover {\n"
+"    border-top: 5px solid #0369A1;\n"
+"}\n"
+"\n"
+"/* Bảng danh sách thả xuống (Popup List) */\n"
+"QComboBox QAbstractItemView {\n"
+"    background-color: #FFFFFF;\n"
+"    color: #334155;\n"
+"    border: 1px solid #CBD5E1;\n"
+"    border-radius: 6px;\n"
+"    padding: 4px;\n"
+"    outline: 0;\n"
+"    selection-background-color: #D7F2FF;\n"
+"    selection-color: #0369A1;\n"
+"}\n"
+"\n"
+"/* Từng dòng lựa chọn bên trong danh sách thả xuống */\n"
+"QComboBox QAbstractItemView::item {\n"
+"    min-height: 28px;\n"
+"    padding: 4px 10px;\n"
+"    border-radius: 4px;\n"
+"}\n"
+"\n"
+"QComboBox QAbstractItemView::item:hover {\n"
+"    background-color: #EEFAFF;\n"
+"    color: #0369A1;\n"
+"}\n"
+"\n"
+"QComboBox QAbstractItemView::item:selected {\n"
+"    background-color: #D7F2FF;\n"
+"    color: #0369A1;\n"
+"    font-weight: bold;\n"
+"}\n"
+"")
+        self.comboBox_display_HUD.setObjectName("comboBox_display_HUD")
+        self.comboBox_display_HUD.addItem("")
+        self.comboBox_display_HUD.addItem("")
+        self.hlayout_mode.addWidget(self.comboBox_display_HUD)
         spacerItem = QtWidgets.QSpacerItem(40, 20, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
         self.hlayout_mode.addItem(spacerItem)
         self.verticalLayout_centralwidget.addLayout(self.hlayout_mode)
@@ -470,6 +570,8 @@ class Ui_MainWindow(object):
         self.comboBox_show_ui.setItemText(0, _translate("MainWindow", "Full Screen"))
         self.comboBox_show_ui.setItemText(1, _translate("MainWindow", "Minimize"))
         self.comboBox_show_ui.setItemText(2, _translate("MainWindow", "Maximize"))
+        self.comboBox_display_HUD.setItemText(0, _translate("MainWindow", "Show HUD"))
+        self.comboBox_display_HUD.setItemText(1, _translate("MainWindow", "Hide HUD"))
 
 
 if __name__ == "__main__":

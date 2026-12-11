@@ -166,7 +166,7 @@ def draw_detections(image_rgb: np.ndarray, draw_list: list, fail_labels) -> np.n
     overall_color = COLOR_NG if is_overall_ng else COLOR_OK
 
     # Calculate text sizes for HUD layout
-    title_text = "INSPECTION HUD"
+    title_text = "INSPECTION HUD (HBB)"
     status_badge_text = f" STATUS: {overall_status_text} "
 
     (tw_title, th_title), _ = cv2.getTextSize(title_text, font, font_scale_title, thick_title)

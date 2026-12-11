@@ -754,11 +754,20 @@ def rollback_snapshot(cursor, connection, snapshot_id: int, performed_by: str) -
 
             for t_item in cfg_data['tasks']:
                 t_item_copy = copy.deepcopy(t_item)
-                rules_copy = t_item_copy.pop('rules', [])
                 t_item_copy.pop('id', None)
                 t_item_copy['camera_id'] = c_int
                 t_item_copy['model_id'] = model_id
-                save_task_and_rules(cur, connection, t_item_copy, rules_copy)
+                if t_item_copy.get('task_type') == 'OBB_INSPECTION':
+                    from module_3.obb_task_db import save_obb_task_and_rule
+                    obb_rule_copy = t_item_copy.pop('obb_rule', {})
+                    save_obb_task_and_rule(cur, connection, t_item_copy, obb_rule_copy)
+                elif t_item_copy.get('task_type') == 'SEG_INSPECTION':
+                    from module_3.seg_task_db import save_seg_task_and_rule
+                    seg_rule_copy = t_item_copy.pop('seg_rule', {})
+                    save_seg_task_and_rule(cur, connection, t_item_copy, seg_rule_copy)
+                else:
+                    rules_copy = t_item_copy.pop('rules', [])
+                    save_task_and_rules(cur, connection, t_item_copy, rules_copy)
 
         # ── 3. Khôi phục Mode Auto Signal & Shotxmodel ──
         if 'mode_auto_signal' in cfg_data and mode_id:

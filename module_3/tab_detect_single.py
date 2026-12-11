@@ -194,7 +194,9 @@ class Ui_MainWindow(object):
             self.list_size.append(self.target_height)
 
         camera_id = self.valid_key[0] if isinstance(self.valid_key, (tuple, list)) and len(self.valid_key) > 0 else 'camera-1'
-        res_process = self.processer.process_image_func(
+        # Lấy đúng Process_Model gắn với Model đang chọn (self.pyuic.processor) để hỗ trợ trộn lẫn OBB / Bounding Box / Seg trên cùng 1 Camera
+        target_proc = getattr(self.pyuic, 'processor', None) or self.processer
+        res_process = target_proc.process_image_func(
             result_image_rgb, self.model_loader, self.pyuic, camera_id, self.valid_key
         )
         if isinstance(res_process, (tuple, list)):

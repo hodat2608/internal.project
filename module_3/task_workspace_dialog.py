@@ -33,6 +33,11 @@ from module_3.task_rule_editor_dialog import TaskRuleEditorDialog
 from module_3.task_type_selector_dialog import TaskTypeSelectorDialog
 from module_3.multishot_aggregation_dialog import MultiShotAggregationDialog
 from module_3.roi_zone_dialog import RoiZoneEditorDialog
+from module_3.obb_task_dialog import ObbTaskEditorDialog
+from module_3.obb_task_db import get_obb_rule, save_obb_task_and_rule, ensure_obb_task_table, default_obb_rule_data
+from module_3.seg_task_dialog import SegTaskEditorDialog
+from module_3.seg_task_db import get_seg_rule, save_seg_task_and_rule, ensure_seg_task_table, default_seg_rule_data
+from module_3.yolo_factory import YoloFactory
 from module_2.StyleSheet import *
 _log = get_logger('module_3.task_workspace_dialog')
 
@@ -40,10 +45,11 @@ _log = get_logger('module_3.task_workspace_dialog')
 class TaskWorkspaceDialog(QtWidgets.QDialog):
     def __init__(self, camera_id: int, camera_name: str = "", item_code: str = "",
                  cursor=None, connection=None, parent=None,
-                 model_id: Optional[int] = None, **kwargs):
+                 model_id: Optional[int] = None, model_task_type: str = YoloFactory.TASK_BBOX, **kwargs):
         super().__init__(parent)
         self.camera_id = camera_id
         self.model_id = model_id if model_id is not None else kwargs.get('model_id', None)
+        self.model_task_type = YoloFactory.normalize_task(model_task_type or kwargs.get('model_task_type', YoloFactory.TASK_BBOX) or YoloFactory.TASK_BBOX)
         if self.camera_id is not None:
             c_str = str(self.camera_id).lower().replace('camera-', '').replace('built-in-', '').strip()
             if c_str.isdigit():
@@ -77,7 +83,12 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
         header_frame.setStyleSheet("background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px;")
         header_layout = QtWidgets.QHBoxLayout(header_frame)
         
-        lbl_title = QtWidgets.QLabel(f"📷 <b>Camera:</b> <font color='#1d4ed8'><b>{self.camera_name}</b></font> (ID: {self.camera_id}) &nbsp;|&nbsp; 🧩 <b>Model:</b> <font color='#c2410c'><b>{self.model_id}</b></font> &nbsp;|&nbsp; 🏷️ <b>Mã Hàng:</b> <font color='#15803d'><b>{self.item_code}</b></font>")
+        lbl_title = QtWidgets.QLabel(
+            f"📷 <b>Camera:</b> <font color='#1d4ed8'><b>{self.camera_name}</b></font> (ID: {self.camera_id}) &nbsp;|&nbsp; "
+            f"🧩 <b>Model:</b> <font color='#c2410c'><b>{self.model_id}</b></font> &nbsp;|&nbsp; "
+            f"⚙️ <b>Task Type:</b> <font color='#0f766e'><b>{self.model_task_type}</b></font> &nbsp;|&nbsp; "
+            f"🏷️ <b>Mã Hàng:</b> <font color='#15803d'><b>{self.item_code}</b></font>"
+        )
         lbl_title.setFont(QFont("Segoe UI", 12))
         header_layout.addWidget(lbl_title)
         header_layout.addStretch()
@@ -154,6 +165,8 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
     def load_tasks(self):
         """Tải danh sách các task từ Database và đổ lên bảng."""
         ensure_task_calculator_tables(self.cursor, self.connection)
+        ensure_obb_task_table(self.cursor, self.connection)
+        ensure_seg_task_table(self.cursor, self.connection)
         self.tasks = get_tasks_by_camera(self.cursor, self.camera_id, self.model_id)
         
         self.table_tasks.setRowCount(len(self.tasks))
@@ -176,6 +189,10 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
                 type_display = "🔄 Multi-Shot (Liên Model)"
             elif t_type == 'ROI_ZONE_INSPECTION':
                 type_display = f"🖼️ ROI Zone (Model {t.get('model_id', self.model_id)})"
+            elif t_type == 'OBB_INSPECTION':
+                type_display = f"🧭 OBB Inspector (Model {t.get('model_id', self.model_id)})"
+            elif t_type == 'SEG_INSPECTION':
+                type_display = f"🎨 Seg Inspector (Model {t.get('model_id', self.model_id)})"
             else:
                 type_display = "📐 Rule Calculator"
             item_type = QtWidgets.QTableWidgetItem(type_display)
@@ -184,6 +201,10 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
                 item_type.setForeground(QColor("#7c3aed"))
             elif t_type == 'ROI_ZONE_INSPECTION':
                 item_type.setForeground(QColor("#0284c7"))
+            elif t_type == 'OBB_INSPECTION':
+                item_type.setForeground(QColor("#0f766e"))
+            elif t_type == 'SEG_INSPECTION':
+                item_type.setForeground(QColor("#a21caf"))
             self.table_tasks.setItem(row_idx, 2, item_type)
 
             # Cột 3: Số Rules / Tóm tắt quy tắc
@@ -223,6 +244,18 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
                 if parts:
                     z_desc += f" [{', '.join(parts)}]"
                 item_rules = QtWidgets.QTableWidgetItem(z_desc)
+            elif t_type == 'OBB_INSPECTION':
+                r_obb = t.get('obb_rule') or {}
+                n_ang = len(r_obb.get('angle_rules') or [])
+                n_rel = len(r_obb.get('relation_rules') or [])
+                n_roi = len(r_obb.get('roi_zones') or [])
+                item_rules = QtWidgets.QTableWidgetItem(f"{n_ang} góc | {n_rel} toán tử | {n_roi} ROI")
+            elif t_type == 'SEG_INSPECTION':
+                r_seg = t.get('seg_rule') or {}
+                n_ar = len(r_seg.get('area_rules') or [])
+                n_rel = len(r_seg.get('relation_rules') or [])
+                n_roi = len(r_seg.get('roi_zones') or [])
+                item_rules = QtWidgets.QTableWidgetItem(f"{n_ar} diện tích | {n_rel} so sánh | {n_roi} ROI")
             else:
                 item_rules = QtWidgets.QTableWidgetItem(f"{t['rule_count']} rules")
             item_rules.setTextAlignment(Qt.AlignCenter)
@@ -312,12 +345,81 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
             pass
 
     def add_task(self, preselected_labels: Optional[List[str]] = None):
-        """Mở modal lựa chọn loại task, sau đó mở dialog tương ứng."""
-        selector = TaskTypeSelectorDialog(parent=self)
+        """Mở modal lựa chọn loại task (5 Cards), sau đó mở dialog tương ứng."""
+        selector = TaskTypeSelectorDialog(parent=self, model_task_type=self.model_task_type)
         if selector.exec_() != QtWidgets.QDialog.Accepted:
             return
 
         selected_type = selector.selected_type
+
+        if selected_type == 'OBB_INSPECTION':
+            avail_labels = get_available_labels_for_camera(self.cursor, self.camera_id, self.model_id)
+            task_data = {
+                'id': None,
+                'camera_id': self.camera_id,
+                'model_id': self.model_id,
+                'task_name': f"OBB_Inspector_Model_{self.model_id}",
+                'task_type': 'OBB_INSPECTION',
+                'logic_mode': 'ALL_PASS',
+                'action_on_fail': 'NG',
+                'enabled': True,
+                'assign_register': '',
+                'value_state': 1,
+                'Value_State': 1,
+                'value_bit_on': 1,
+                'value_ok': 1,
+                'Value_OK': 1,
+                'value_bit_off': 0,
+                'value_ng': 0,
+                'Value_NG': 0,
+            }
+            dlg = ObbTaskEditorDialog(
+                camera_id=self.camera_id,
+                model_id=self.model_id,
+                task_data=task_data,
+                rule_data=default_obb_rule_data(),
+                available_labels=avail_labels,
+                cursor=self.cursor,
+                connection=self.connection,
+                parent=self,
+            )
+            if dlg.exec_() == QtWidgets.QDialog.Accepted:
+                self.load_tasks()
+            return
+        elif selected_type == 'SEG_INSPECTION':
+            avail_labels = get_available_labels_for_camera(self.cursor, self.camera_id, self.model_id)
+            task_data = {
+                'id': None,
+                'camera_id': self.camera_id,
+                'model_id': self.model_id,
+                'task_name': f"Seg_Inspector_Model_{self.model_id}",
+                'task_type': 'SEG_INSPECTION',
+                'logic_mode': 'ALL_PASS',
+                'action_on_fail': 'NG',
+                'enabled': True,
+                'assign_register': '',
+                'value_state': 1,
+                'Value_State': 1,
+                'value_bit_on': 1,
+                'value_ok': 1,
+                'Value_OK': 1,
+                'value_bit_off': 0,
+                'value_ng': 0,
+                'Value_NG': 0,
+            }
+            dlg = SegTaskEditorDialog(
+                camera_id=self.camera_id,
+                model_id=self.model_id,
+                task_data=task_data,
+                rule_data=default_seg_rule_data(),
+                available_labels=avail_labels,
+                cursor=self.cursor,
+                connection=self.connection,
+                parent=self,
+            )
+            if dlg.exec_() == QtWidgets.QDialog.Accepted:
+                self.load_tasks()
+            return
 
         if selected_type == 'MULTI_SHOT_AGGREGATION':
             # Option 3: Cross-Shot Multi-Image Defect Aggregation Dialog
@@ -483,6 +585,36 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
             )
             if dlg.exec_() == QtWidgets.QDialog.Accepted:
                 self.load_tasks()
+        elif t_type == 'OBB_INSPECTION':
+            avail_labels = get_available_labels_for_camera(self.cursor, self.camera_id, target_model_id)
+            rule = task_info.get('obb_rule') or get_obb_rule(self.cursor, task_id) or default_obb_rule_data()
+            dlg = ObbTaskEditorDialog(
+                camera_id=self.camera_id,
+                model_id=target_model_id,
+                task_data=task_info,
+                rule_data=rule,
+                available_labels=avail_labels,
+                cursor=self.cursor,
+                connection=self.connection,
+                parent=self,
+            )
+            if dlg.exec_() == QtWidgets.QDialog.Accepted:
+                self.load_tasks()
+        elif t_type == 'SEG_INSPECTION':
+            avail_labels = get_available_labels_for_camera(self.cursor, self.camera_id, target_model_id)
+            rule = task_info.get('seg_rule') or get_seg_rule(self.cursor, task_id) or default_seg_rule_data()
+            dlg = SegTaskEditorDialog(
+                camera_id=self.camera_id,
+                model_id=target_model_id,
+                task_data=task_info,
+                rule_data=rule,
+                available_labels=avail_labels,
+                cursor=self.cursor,
+                connection=self.connection,
+                parent=self,
+            )
+            if dlg.exec_() == QtWidgets.QDialog.Accepted:
+                self.load_tasks()
         elif t_type == 'ROI_ZONE_INSPECTION':
             # ROI Zone Inspector: Nhãn được lấy riêng cho Model này
             avail_labels = get_available_labels_for_camera(self.cursor, self.camera_id, target_model_id)
@@ -529,7 +661,13 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
             clone_data['model_id'] = self.model_id
             clone_data['task_name'] = f"{original['task_name']} (Bản sao)"
 
-            if t_type == 'ROI_ZONE_INSPECTION':
+            if t_type == 'OBB_INSPECTION':
+                rule = original.get('obb_rule') or get_obb_rule(self.cursor, task_id) or default_obb_rule_data()
+                saved_id = save_obb_task_and_rule(self.cursor, self.connection, clone_data, rule)
+            elif t_type == 'SEG_INSPECTION':
+                rule = original.get('seg_rule') or get_seg_rule(self.cursor, task_id) or default_seg_rule_data()
+                saved_id = save_seg_task_and_rule(self.cursor, self.connection, clone_data, rule)
+            elif t_type == 'ROI_ZONE_INSPECTION':
                 rule = original.get('roi_rule') or get_roi_rule(self.cursor, task_id) or {}
                 saved_id = save_roi_task_and_rule(self.cursor, self.connection, clone_data, rule)
             elif t_type == 'MULTI_SHOT_AGGREGATION':
