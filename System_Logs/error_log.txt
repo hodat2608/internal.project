@@ -1763,3 +1763,268 @@
 2026-12-15 15:08:00 [INFO] legion.module_3.main_core: [Cleanup PLC] Gửi toàn bộ tín hiệu OFF cho Camera 3: ['ready', 'run', 'busy']
 2026-12-15 15:08:00 [INFO] legion.module_3.main_thread: Cleanup completed
 2026-12-15 15:08:00 [INFO] legion.module_2.main_core: Success to stop monitoring
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 5%] Đang khởi tạo hệ thống kiểm tra... | Đăng ký khóa đơn phiên bản (Single Instance)...
+2026-12-15 15:21:39 [INFO] legion.module_2.single_instance: [SingleInstance] Đã khởi động SingleInstance Server lắng nghe tại: VisionProInspector_SingleInstance_Pipe_v2
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 10%] Đang nạp cửa sổ nhật ký ứng dụng... | Khởi tạo hệ thống logging...
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang kết nối cơ sở dữ liệu MySQL... | Hệ thống đang tự động phục hồi dịch vụ dữ liệu...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [core.__init__] START
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [core.__init__] Creating CoreWorker...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [core.__init__] CoreWorker created. Connecting to MySQL...
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang kết nối cơ sở dữ liệu MySQL... | Đang tự động phục hồi dịch vụ dữ liệu...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [connect_to_mysql] Calling connect_mysql_from_log...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [connect_mysql_from_log] Reading config from C:\Users\VDM\AppData\Local\MBC_Vision_Inspector\mysql_config.log
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 15%] Đang chờ dịch vụ MySQL Server sẵn sàng... (1/40) | Hệ thống đang tự động phục hồi kết nối dữ liệu sau khi bật nguồn...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [connect_mysql_from_log] Success to connect mysql on attempt 1 (host=127.0.0.1, ssl_disabled=True)
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 45%] Kết nối cơ sở dữ liệu MySQL thành công! | Dịch vụ MySQL Server đã sẵn sàng hoạt động.
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [connect_to_mysql] connect_mysql_from_log returned: <mysql.connector.connection.MySQLConnection object at 0x0000019191F9BA70>
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [connect_to_mysql] Creating default table...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [connect_to_mysql] Kết nối MySQL thành công (Tự động kích hoạt chế độ Auto-login)
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [core.__init__] connect_to_mysql done. connect_result=<mysql.connector.connection.MySQLConnection object at 0x0000019191F9BA70>
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: Success to initialize connections
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 50%] Đang nạp cấu hình giao tiếp PLC... | Kiểm tra thông số Keyence Ethernet...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [core.__init__] init_plc_data...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: PLC Simulation via Log Mode ACTIVE [indirect_from_log=True] for KEYENCE (192.168.42.37:8501)
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [core.__init__] Connecting trigger signal...
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 60%] Đang nạp danh mục sản phẩm và Item Code... | Đồng bộ danh sách sản phẩm...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [core.__init__] collect_dict_item...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: Mode Automatic Login in MySQL (Optimized)
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: Successfully loaded items from 1 databases
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 70%] Đang cấu hình kịch bản tự động hóa... | Nạp System Action Configs...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [core.__init__] reload_system_action_configs...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: System action configs reloaded successfully: ['RESTART', 'CLOSE']
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [core.__init__] DONE
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 72%] Đang xác thực bản quyền phần mềm... | Kiểm tra USB Hardware Key...
+2026-12-15 15:21:39 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 15:21:39 [INFO] legion.module_2.startup_splash: [SplashProgress 75%] Đang khởi động giám sát tín hiệu nền... | Kích hoạt luồng CoreWorker & Watchdog...
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: Success to start monitoring
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: [CoreWorker] Running in thread: Dummy-1
+2026-12-15 15:21:39 [INFO] legion.module_2.main_core: Auto-restoring from last saved state: 50-E22AA-A, tbnq_plate_b (saved at 2026-12-14 15:55:28)
+2026-12-15 15:21:39 [INFO] legion.module_3.main_thread: Khởi động Legion Vision App - ItemCode: 50-E22AA-A
+2026-12-15 15:21:39 [INFO] legion.module_3.main_core: Select database: tbnq_plate_b
+2026-12-15 15:21:39 [INFO] legion.module_3.main_core: Get item code id: 50-E22AA-A
+2026-12-15 15:21:39 [INFO] legion.module_3.main_core: Get camera records for item code: 1
+2026-12-15 15:21:39 [INFO] legion.module_3.main_thread: Found 3 cameras for item code: 50-E22AA-A
+2026-12-15 15:21:39 [INFO] legion.module_3.main_core: Get models for camera: 1
+2026-12-15 15:21:39 [INFO] legion.module_3.main_core: Get models for camera: 2
+2026-12-15 15:21:39 [INFO] legion.module_3.main_core: Get models for camera: 3
+2026-12-15 15:21:39 [INFO] legion.module_3.main_thread: Setting up camera: 1 (ID: 1)
+2026-12-15 15:21:39 [INFO] legion.module_3.main_core: Get models for camera: 1
+2026-12-15 15:21:39 [INFO] legion.module_3.main_thread: Found 5 models for camera 1
+2026-12-15 15:21:39 [INFO] legion.module_3.handle_option_models: Loaded 2 geometric tasks (active: 2, disabled: 0) for key_model=('camera-1', 'model-1') (camera_id=1, model_id=1)
+2026-12-15 15:21:39 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Horizontal Bounding Box (HBB)' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\6cc8236c_PLATE_B_CAMERA_1_MODEL_1_26_11_2026.pt' device='cuda:0-NVIDIA GeForce RTX 3080' imgsz=640 conf=0.12
+2026-12-15 15:21:44 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cuda:0 in 4167.5 ms
+2026-12-15 15:21:44 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-15 15:21:44 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-15 15:21:44 [INFO] legion.module_3.handle_option_models: Loaded 3 geometric tasks (active: 3, disabled: 0) for key_model=('camera-1', 'model-2') (camera_id=1, model_id=2)
+2026-12-15 15:21:44 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Instance Segmentation' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\8022355d_best-segment.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-15 15:21:45 [INFO] legion.source.v8_seg: [v8_seg] Black-image warmup completed for imgsz=640 (4 shapes) on cpu in 319.6 ms
+2026-12-15 15:21:45 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Segmentation / PyTorch) successfully from weight_path
+2026-12-15 15:21:45 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-15 15:21:45 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-1', 'model-3') (camera_id=1, model_id=3)
+2026-12-15 15:21:45 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Horizontal Bounding Box (HBB)' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.1
+2026-12-15 15:21:46 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 489.0 ms
+2026-12-15 15:21:46 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-15 15:21:46 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-15 15:21:46 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-4') (camera_id=1, model_id=4)
+2026-12-15 15:21:46 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Horizontal Bounding Box (HBB)' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\03d9a951_PLATE_B_CAMERA_1_MODEL_2_3_4_08_12_2026.pt' device='cpu' imgsz=640 conf=0.23
+2026-12-15 15:21:46 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 445.2 ms
+2026-12-15 15:21:46 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-15 15:21:46 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-15 15:21:47 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-1', 'model-5') (camera_id=1, model_id=5)
+2026-12-15 15:21:47 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Horizontal Bounding Box (HBB)' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\806601d5_PLATE_B_CAMERA_1_MODEL_REST_15_11_2026.pt' device='cpu' imgsz=640 conf=0.11
+2026-12-15 15:21:47 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 442.7 ms
+2026-12-15 15:21:47 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-15 15:21:47 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-15 15:21:48 [INFO] legion.module_3.main_core: [built-in-camera-1] Khởi tạo giao diện theo mode_key kích lần cuối: 'Auto 3'
+2026-12-15 15:21:48 [INFO] legion.module_3.main_core: [get_camera_program_signals] Camera 1: Tín hiệu 'run' không được tích 'Kích hoạt' (is_enabled=False) -> Bỏ qua
+2026-12-15 15:21:48 [INFO] legion.module_3.main_core: [get_camera_program_signals] Camera 1: Tín hiệu 'busy' không được tích 'Kích hoạt' (is_enabled=False) -> Bỏ qua
+2026-12-15 15:21:48 [WARNING] legion.module_3.main_core: [auto_initial_device] Camera 1: Không tìm thấy tín hiệu PLC nào để gửi. Hãy thiết lập Program Signal Ready hoặc MODE_AUTO.
+2026-12-15 15:21:48 [INFO] legion.module_3.main_core: [Camera 1] Lần thử 1: Đang kết nối (USB - DB2254099)...
+2026-12-15 15:21:48 [ERROR] legion.module_4.hik_vision.core.core_plus_auto_all_new: [HIK Auto] Không tìm thấy camera HIK với định danh 'DB2254099' trong danh sách thiết bị!
+2026-12-15 15:21:48 [WARNING] legion.module_3.main_core: [Camera 1] ❌ Lần thử 1 thất bại: Không tìm thấy camera HIK với định danh 'DB2254099' trong danh sách thiết bị!
+2026-12-15 15:21:48 [INFO] legion.module_3.main_core: [Camera 1] Thử lại sau 1 giây...
+2026-12-15 15:21:49 [INFO] legion.module_3.main_core: [Camera 1] Lần thử 2: Đang kết nối (USB - DB2254099)...
+2026-12-15 15:21:49 [ERROR] legion.module_4.hik_vision.core.core_plus_auto_all_new: [HIK Auto] Không tìm thấy camera HIK với định danh 'DB2254099' trong danh sách thiết bị!
+2026-12-15 15:21:49 [WARNING] legion.module_3.main_core: [Camera 1] ❌ Lần thử 2 thất bại: Không tìm thấy camera HIK với định danh 'DB2254099' trong danh sách thiết bị!
+2026-12-15 15:21:49 [INFO] legion.module_3.main_core: [Camera 1] Thử lại sau 1 giây...
+2026-12-15 15:21:50 [INFO] legion.module_3.main_core: [Camera 1] Lần thử 3: Đang kết nối (USB - DB2254099)...
+2026-12-15 15:21:50 [ERROR] legion.module_4.hik_vision.core.core_plus_auto_all_new: [HIK Auto] Không tìm thấy camera HIK với định danh 'DB2254099' trong danh sách thiết bị!
+2026-12-15 15:21:50 [WARNING] legion.module_3.main_core: [Camera 1] ❌ Lần thử 3 thất bại: Không tìm thấy camera HIK với định danh 'DB2254099' trong danh sách thiết bị!
+2026-12-15 15:21:50 [INFO] legion.module_3.main_core: [Camera 1] Thử lại sau 1 giây...
+2026-12-15 15:21:51 [ERROR] legion.module_3.main_core: [Camera 1] Kết nối thất bại sau 3 lần thử!
+2026-12-15 15:21:51 [INFO] legion.module_3.main_core: [ContinuousPLCSignalsWorker] Luồng gửi tín hiệu PLC liên tục (ready, run, busy) đã bắt đầu.
+2026-12-15 15:21:52 [INFO] legion.module_6.keyence.initial: [+] Kết nối tới Keyence PLC 192.168.42.37:8501 qua pymcprotocol
+2026-12-15 15:21:52 [WARNING] legion.module_6.keyence.initial: Cannot connect to PLC 192.168.42.37:8501 (Attempt 1/3) -> [WinError 10051] A socket operation was attempted to an unreachable network
+2026-12-15 15:21:53 [WARNING] legion.module_6.keyence.initial: Cannot connect to PLC 192.168.42.37:8501 (Attempt 2/3) -> [WinError 10051] A socket operation was attempted to an unreachable network
+2026-12-15 15:21:54 [WARNING] legion.module_6.keyence.initial: Cannot connect to PLC 192.168.42.37:8501 (Attempt 3/3) -> [WinError 10051] A socket operation was attempted to an unreachable network
+2026-12-15 15:21:54 [ERROR] legion.module_6.keyence.initial: Connection failed after 3 attempts to Keyence PLC 192.168.42.37:8501
+2026-12-15 15:21:54 [INFO] legion.module_3.main_thread: Camera 1 initialization completed
+2026-12-15 15:21:54 [INFO] legion.module_3.main_thread: Setting up camera: 2 (ID: 2)
+2026-12-15 15:21:54 [INFO] legion.module_3.main_core: Get models for camera: 2
+2026-12-15 15:21:54 [INFO] legion.module_3.main_thread: Found 4 models for camera 2
+2026-12-15 15:21:54 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-1') (camera_id=2, model_id=1)
+2026-12-15 15:21:54 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Horizontal Bounding Box (HBB)' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\e5c699b6_PLATE_B_CAMERA_2_MODEL_1_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-15 15:21:54 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 431.2 ms
+2026-12-15 15:21:54 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-15 15:21:54 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-15 15:21:54 [INFO] legion.module_3.handle_option_models: Loaded 0 geometric tasks (active: 0, disabled: 0) for key_model=('camera-2', 'model-2') (camera_id=2, model_id=2)
+2026-12-15 15:21:54 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Horizontal Bounding Box (HBB)' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\e437da0e_PLATE_B_CAMERA_2_MODEL_2_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-15 15:21:55 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 441.7 ms
+2026-12-15 15:21:55 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-15 15:21:55 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-15 15:21:55 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-3') (camera_id=2, model_id=3)
+2026-12-15 15:21:55 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Horizontal Bounding Box (HBB)' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\0db96821_PLATE_B_CAMERA_2_MODEL_3_10_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-15 15:21:56 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 451.7 ms
+2026-12-15 15:21:56 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-15 15:21:56 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-15 15:21:56 [INFO] legion.module_3.handle_option_models: Loaded 1 geometric tasks (active: 1, disabled: 0) for key_model=('camera-2', 'model-4') (camera_id=2, model_id=4)
+2026-12-15 15:21:56 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Horizontal Bounding Box (HBB)' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\928b10bf_PLATE_B_CAMERA_2_MODEL_4_28_11_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-15 15:21:57 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 427.8 ms
+2026-12-15 15:21:57 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-15 15:21:57 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-15 15:21:57 [INFO] legion.module_3.main_core: [get_camera_program_signals] Camera 2: Tín hiệu 'ready' không được tích 'Kích hoạt' (is_enabled=False) -> Bỏ qua
+2026-12-15 15:21:57 [INFO] legion.module_3.main_core: [get_camera_program_signals] Camera 2: Tín hiệu 'run' không được tích 'Kích hoạt' (is_enabled=False) -> Bỏ qua
+2026-12-15 15:21:57 [INFO] legion.module_3.main_core: [get_camera_program_signals] Camera 2: Tín hiệu 'busy' không được tích 'Kích hoạt' (is_enabled=False) -> Bỏ qua
+2026-12-15 15:21:57 [WARNING] legion.module_3.main_core: [auto_initial_device] Camera 2: Không tìm thấy tín hiệu PLC nào để gửi. Hãy thiết lập Program Signal Ready hoặc MODE_AUTO.
+2026-12-15 15:21:57 [INFO] legion.module_3.main_core: [Camera 2] Lần thử 1: Đang kết nối (USB - DB2254101)...
+2026-12-15 15:21:57 [ERROR] legion.module_4.hik_vision.core.core_plus_auto_all_new: [HIK Auto] Không tìm thấy camera HIK với định danh 'DB2254101' trong danh sách thiết bị!
+2026-12-15 15:21:57 [WARNING] legion.module_3.main_core: [Camera 2] ❌ Lần thử 1 thất bại: Không tìm thấy camera HIK với định danh 'DB2254101' trong danh sách thiết bị!
+2026-12-15 15:21:57 [INFO] legion.module_3.main_core: [Camera 2] Thử lại sau 1 giây...
+2026-12-15 15:21:58 [INFO] legion.module_3.main_core: [Camera 2] Lần thử 2: Đang kết nối (USB - DB2254101)...
+2026-12-15 15:21:58 [ERROR] legion.module_4.hik_vision.core.core_plus_auto_all_new: [HIK Auto] Không tìm thấy camera HIK với định danh 'DB2254101' trong danh sách thiết bị!
+2026-12-15 15:21:58 [WARNING] legion.module_3.main_core: [Camera 2] ❌ Lần thử 2 thất bại: Không tìm thấy camera HIK với định danh 'DB2254101' trong danh sách thiết bị!
+2026-12-15 15:21:58 [INFO] legion.module_3.main_core: [Camera 2] Thử lại sau 1 giây...
+2026-12-15 15:21:59 [INFO] legion.module_3.main_core: [Camera 2] Lần thử 3: Đang kết nối (USB - DB2254101)...
+2026-12-15 15:21:59 [ERROR] legion.module_4.hik_vision.core.core_plus_auto_all_new: [HIK Auto] Không tìm thấy camera HIK với định danh 'DB2254101' trong danh sách thiết bị!
+2026-12-15 15:21:59 [WARNING] legion.module_3.main_core: [Camera 2] ❌ Lần thử 3 thất bại: Không tìm thấy camera HIK với định danh 'DB2254101' trong danh sách thiết bị!
+2026-12-15 15:21:59 [INFO] legion.module_3.main_core: [Camera 2] Thử lại sau 1 giây...
+2026-12-15 15:22:00 [ERROR] legion.module_3.main_core: [Camera 2] Kết nối thất bại sau 3 lần thử!
+2026-12-15 15:22:00 [INFO] legion.module_6.keyence.initial: [+] Kết nối tới Keyence PLC 192.168.42.37:8501 qua pymcprotocol
+2026-12-15 15:22:00 [WARNING] legion.module_6.keyence.initial: Cannot connect to PLC 192.168.42.37:8501 (Attempt 1/3) -> [WinError 10051] A socket operation was attempted to an unreachable network
+2026-12-15 15:22:01 [WARNING] legion.module_6.keyence.initial: Cannot connect to PLC 192.168.42.37:8501 (Attempt 2/3) -> [WinError 10051] A socket operation was attempted to an unreachable network
+2026-12-15 15:22:02 [WARNING] legion.module_6.keyence.initial: Cannot connect to PLC 192.168.42.37:8501 (Attempt 3/3) -> [WinError 10051] A socket operation was attempted to an unreachable network
+2026-12-15 15:22:02 [ERROR] legion.module_6.keyence.initial: Connection failed after 3 attempts to Keyence PLC 192.168.42.37:8501
+2026-12-15 15:22:03 [INFO] legion.module_3.main_thread: Camera 2 initialization completed
+2026-12-15 15:22:03 [INFO] legion.module_3.main_thread: Setting up camera: 3 (ID: 3)
+2026-12-15 15:22:03 [INFO] legion.module_3.main_core: Get models for camera: 3
+2026-12-15 15:22:03 [INFO] legion.module_3.main_thread: Found 1 models for camera 3
+2026-12-15 15:22:03 [INFO] legion.module_3.handle_option_models: Loaded 5 geometric tasks (active: 5, disabled: 0) for key_model=('camera-3', 'model-1') (camera_id=3, model_id=1)
+2026-12-15 15:22:03 [INFO] legion.module_3.yolo_factory: YoloFactory.load_model source='Ultralytics Engine' task='Horizontal Bounding Box (HBB)' runtime='PyTorch' weight='c:\\project_vision\\intenal\\workspace_weights\\e267b0c6_PLATE_B_CAMERA_3_MODEL_ALL_10_12_2026.pt' device='cpu' imgsz=640 conf=0.3
+2026-12-15 15:22:03 [INFO] legion.source.v8: [v8s] Black-image pre-detect warmup completed for imgsz=640 (4 shapes) on cpu in 443.1 ms
+2026-12-15 15:22:03 [INFO] legion.module_3.yolo_factory: Load model Ultralytics Engine (Bounding Box / PyTorch) successfully from weight_path
+2026-12-15 15:22:03 [INFO] legion.module_3.handle_option_models: Save parameter before load weight successfully
+2026-12-15 15:22:04 [INFO] legion.module_3.main_core: [built-in-camera-3] Khởi tạo giao diện theo mode_key kích lần cuối: 'Auto 3'
+2026-12-15 15:22:04 [INFO] legion.module_3.main_core: [Camera 3] Lần thử 1: Đang kết nối (USB - DB2254102)...
+2026-12-15 15:22:04 [ERROR] legion.module_4.hik_vision.core.core_plus_auto_all_new: [HIK Auto] Không tìm thấy camera HIK với định danh 'DB2254102' trong danh sách thiết bị!
+2026-12-15 15:22:04 [WARNING] legion.module_3.main_core: [Camera 3] ❌ Lần thử 1 thất bại: Không tìm thấy camera HIK với định danh 'DB2254102' trong danh sách thiết bị!
+2026-12-15 15:22:04 [INFO] legion.module_3.main_core: [Camera 3] Thử lại sau 1 giây...
+2026-12-15 15:22:05 [INFO] legion.module_3.main_core: [Camera 3] Lần thử 2: Đang kết nối (USB - DB2254102)...
+2026-12-15 15:22:05 [ERROR] legion.module_4.hik_vision.core.core_plus_auto_all_new: [HIK Auto] Không tìm thấy camera HIK với định danh 'DB2254102' trong danh sách thiết bị!
+2026-12-15 15:22:05 [WARNING] legion.module_3.main_core: [Camera 3] ❌ Lần thử 2 thất bại: Không tìm thấy camera HIK với định danh 'DB2254102' trong danh sách thiết bị!
+2026-12-15 15:22:05 [INFO] legion.module_3.main_core: [Camera 3] Thử lại sau 1 giây...
+2026-12-15 15:22:06 [INFO] legion.module_3.main_core: [Camera 3] Lần thử 3: Đang kết nối (USB - DB2254102)...
+2026-12-15 15:22:06 [ERROR] legion.module_4.hik_vision.core.core_plus_auto_all_new: [HIK Auto] Không tìm thấy camera HIK với định danh 'DB2254102' trong danh sách thiết bị!
+2026-12-15 15:22:06 [WARNING] legion.module_3.main_core: [Camera 3] ❌ Lần thử 3 thất bại: Không tìm thấy camera HIK với định danh 'DB2254102' trong danh sách thiết bị!
+2026-12-15 15:22:06 [INFO] legion.module_3.main_core: [Camera 3] Thử lại sau 1 giây...
+2026-12-15 15:22:07 [ERROR] legion.module_3.main_core: [Camera 3] Kết nối thất bại sau 3 lần thử!
+2026-12-15 15:22:07 [INFO] legion.module_6.keyence.initial: [+] Kết nối tới Keyence PLC 192.168.42.37:8501 qua pymcprotocol
+2026-12-15 15:22:07 [WARNING] legion.module_6.keyence.initial: Cannot connect to PLC 192.168.42.37:8501 (Attempt 1/3) -> [WinError 10051] A socket operation was attempted to an unreachable network
+2026-12-15 15:22:08 [WARNING] legion.module_6.keyence.initial: Cannot connect to PLC 192.168.42.37:8501 (Attempt 2/3) -> [WinError 10051] A socket operation was attempted to an unreachable network
+2026-12-15 15:22:09 [WARNING] legion.module_6.keyence.initial: Cannot connect to PLC 192.168.42.37:8501 (Attempt 3/3) -> [WinError 10051] A socket operation was attempted to an unreachable network
+2026-12-15 15:22:09 [ERROR] legion.module_6.keyence.initial: Connection failed after 3 attempts to Keyence PLC 192.168.42.37:8501
+2026-12-15 15:22:09 [INFO] legion.module_3.main_thread: Camera 3 initialization completed
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [built-in-camera-1] Auto-restoring mode from last kick: 'Auto 3' (saved at 2026-12-15 15:07:44, item: 50-E22AA-A, fallback was 'Auto 1')
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [built-in-camera-2] Sử dụng mode mặc định ban đầu: 'Auto 1'
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [built-in-camera-3] Auto-restoring mode from last kick: 'Auto 3' (saved at 2026-12-11 14:10:33, item: 50-E22AA-A, fallback was 'Auto 1')
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=ALL, count=3)
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=ALL)
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [built-in-camera-1] 🔒 Khởi động lại: đang tự khôi phục mode đã lưu 'Auto 3' (UserSet + Params) — Tạm khóa nhận Trigger
+2026-12-15 15:22:09 [WARNING] legion.module_3.main_core: [PLCHandler] WARN — Cảnh báo: Kiểm tra kết nối thiết bị Camera
+2026-12-15 15:22:09 [ERROR] legion.module_3.main_core: [set_index_user] device is None for mode=Auto 3 camera=built-in-camera-1
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [built-in-camera-1] Tải thành công mode 'Auto 3': 5 shots, mapping={'1': '1', '2': '2', '3': '3', '4': '4', '5': '5'}
+2026-12-15 15:22:09 [DEBUG] legion.module_3.main_core: [built-in-camera-1] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 3'
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-1, count=3)
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-1)
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [built-in-camera-1] ✅ Khôi phục mode đã lưu 'Auto 3' hoàn tất 100% (UserSet + Params) — ĐÃ MỞ KHÓA nhận Trigger từ PLC!
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [built-in-camera-3] 🔒 Khởi động lại: đang tự khôi phục mode đã lưu 'Auto 3' (UserSet + Params) — Tạm khóa nhận Trigger
+2026-12-15 15:22:09 [WARNING] legion.module_3.main_core: [PLCHandler] WARN — Cảnh báo: Kiểm tra kết nối thiết bị Camera
+2026-12-15 15:22:09 [ERROR] legion.module_3.main_core: [set_index_user] device is None for mode=Auto 3 camera=built-in-camera-3
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [built-in-camera-3] Tải thành công mode 'Auto 3': 4 shots, mapping={'1': '1', '2': '1', '3': '1', '4': '1'}
+2026-12-15 15:22:09 [DEBUG] legion.module_3.main_core: [built-in-camera-3] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 3'
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-3, count=3)
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-3)
+2026-12-15 15:22:09 [INFO] legion.module_3.main_core: [built-in-camera-3] ✅ Khôi phục mode đã lưu 'Auto 3' hoàn tất 100% (UserSet + Params) — ĐÃ MỞ KHÓA nhận Trigger từ PLC!
+2026-12-15 15:22:09 [INFO] legion.module_3.main_thread: [CameraWatchdog] Giám sát liên tục Camera bị TẮT theo cấu hình của Administrator.
+2026-12-15 15:22:18 [INFO] legion.module_3.main_core: [PLCWorkerModeAuto1] Running in thread: Dummy-2
+2026-12-15 15:22:18 [INFO] legion.module_2.startup_splash: [SplashProgress 98%] Đang khởi tạo giao diện điều khiển... | Chuẩn bị màn hình chính...
+2026-12-15 15:22:18 [INFO] legion.module_2.hardware_key_guard: HardwareKeyGuard đã khởi động. Tần số quét định kỳ: 180 - 300 giây (3-5 phút).
+2026-12-15 15:22:18 [INFO] legion.module_2.run: HardwareKeyGuard đã được khởi động.
+2026-12-15 15:22:18 [INFO] legion.module_2.startup_splash: [SplashProgress 80%] Đang nạp cấu hình hiển thị và mô hình AI... | Khởi tạo thiết bị đồ họa, Camera và Workspace...
+2026-12-15 15:22:18 [INFO] legion.module_2.startup_splash: [SplashProgress 100%] Khởi tạo hệ thống thành công! | Đang mở giao diện điều khiển chính...
+2026-12-15 15:22:39 [INFO] legion.module_3.main_core: [built-in-camera-1] Đã lưu mode_key kích lần cuối 'Auto 1' vào CSDL (Item: 50-E22AA-A)
+2026-12-15 15:22:39 [INFO] legion.module_3.main_core: [built-in-camera-1] 🔒 Bắt đầu chuyển mode 'Auto 1' (mapping=automatic) từ thanh ghi DM1000=1 — Tạm khóa nhận Trigger
+2026-12-15 15:22:39 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-1, count=3)
+2026-12-15 15:22:39 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-1)
+2026-12-15 15:22:39 [WARNING] legion.module_3.main_core: [PLCHandler] WARN — Cảnh báo: Kiểm tra kết nối thiết bị Camera
+2026-12-15 15:22:39 [ERROR] legion.module_3.main_core: [set_index_user] device is None for mode=Auto 1 camera=built-in-camera-1
+2026-12-15 15:22:39 [INFO] legion.module_3.main_core: [built-in-camera-1] Tải thành công mode 'Auto 1': 5 shots, mapping={'1': '1', '2': '2', '3': '3', '4': '4', '5': '5'}
+2026-12-15 15:22:39 [DEBUG] legion.module_3.main_core: [built-in-camera-1] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 1'
+2026-12-15 15:22:39 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-1, count=3)
+2026-12-15 15:22:39 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-1)
+2026-12-15 15:22:39 [INFO] legion.module_3.main_core: [built-in-camera-1] ✅ Chuyển mode 'Auto 1' hoàn tất (UserSet + Params + Handshake) — ĐÃ MỞ KHÓA nhận Trigger từ PLC!
+2026-12-15 15:22:45 [INFO] legion.module_3.main_core: [built-in-camera-1] Đã lưu mode_key kích lần cuối 'Auto 2' vào CSDL (Item: 50-E22AA-A)
+2026-12-15 15:22:45 [INFO] legion.module_3.main_core: [built-in-camera-1] 🔒 Bắt đầu chuyển mode 'Auto 2' (mapping=mirror) từ thanh ghi DM1000=2 — Tạm khóa nhận Trigger
+2026-12-15 15:22:45 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-1, count=3)
+2026-12-15 15:22:45 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-1)
+2026-12-15 15:22:45 [WARNING] legion.module_3.main_core: [PLCHandler] WARN — Cảnh báo: Kiểm tra kết nối thiết bị Camera
+2026-12-15 15:22:45 [ERROR] legion.module_3.main_core: [set_index_user] device is None for mode=Auto 2 camera=built-in-camera-1
+2026-12-15 15:22:45 [INFO] legion.module_3.main_core: [built-in-camera-1] Tải thành công mode 'Auto 2': 1 shots, mapping={'1': '3'}
+2026-12-15 15:22:45 [DEBUG] legion.module_3.main_core: [built-in-camera-1] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 2'
+2026-12-15 15:22:45 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-1, count=3)
+2026-12-15 15:22:45 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-1)
+2026-12-15 15:22:45 [INFO] legion.module_3.main_core: [built-in-camera-1] ✅ Chuyển mode 'Auto 2' hoàn tất (UserSet + Params + Handshake) — ĐÃ MỞ KHÓA nhận Trigger từ PLC!
+2026-12-15 15:22:50 [INFO] legion.module_3.main_core: [built-in-camera-1] Đã lưu mode_key kích lần cuối 'Auto 3' vào CSDL (Item: 50-E22AA-A)
+2026-12-15 15:22:50 [INFO] legion.module_3.main_core: [built-in-camera-1] 🔒 Bắt đầu chuyển mode 'Auto 3' (mapping=logging) từ thanh ghi DM1000=3 — Tạm khóa nhận Trigger
+2026-12-15 15:22:50 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-1, count=3)
+2026-12-15 15:22:50 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-1)
+2026-12-15 15:22:50 [WARNING] legion.module_3.main_core: [PLCHandler] WARN — Cảnh báo: Kiểm tra kết nối thiết bị Camera
+2026-12-15 15:22:50 [ERROR] legion.module_3.main_core: [set_index_user] device is None for mode=Auto 3 camera=built-in-camera-1
+2026-12-15 15:22:50 [INFO] legion.module_3.main_core: [built-in-camera-1] Tải thành công mode 'Auto 3': 5 shots, mapping={'1': '1', '2': '2', '3': '3', '4': '4', '5': '5'}
+2026-12-15 15:22:50 [DEBUG] legion.module_3.main_core: [built-in-camera-1] Đã cập nhật bảng thông số tín hiệu cho mode 'Auto 3'
+2026-12-15 15:22:50 [INFO] legion.module_3.main_core: [PLCHandler] Trigger cache updated (target_camera=built-in-camera-1, count=3)
+2026-12-15 15:22:50 [INFO] legion.module_3.main_core: [PLCHandler] Updated dict_signal_complete (target_camera=built-in-camera-1)
+2026-12-15 15:22:50 [INFO] legion.module_3.main_core: [built-in-camera-1] ✅ Chuyển mode 'Auto 3' hoàn tất (UserSet + Params + Handshake) — ĐÃ MỞ KHÓA nhận Trigger từ PLC!
+2026-12-15 15:25:24 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 15:29:03 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 15:33:43 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 15:37:13 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 15:41:43 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 15:45:15 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 15:49:39 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 15:54:16 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 15:58:01 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:01:59 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:06:29 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:11:23 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:15:29 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:19:20 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:22:48 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:26:46 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:30:50 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:35:25 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:40:18 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:44:12 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:47:40 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:51:24 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 16:55:18 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:00:09 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:03:20 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:06:24 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:10:19 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:14:06 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:18:56 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:22:57 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:27:00 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:30:28 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:35:08 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
+2026-12-15 17:38:41 [DEBUG] legion.module_2.main_core: Success to check hardware key: USB Composite Device (USB\VID_0B05&PID_18F3\9876543210)
