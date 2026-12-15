@@ -9,6 +9,7 @@ from PyQt5.QtCore import Qt
 import os, datetime, time
 from module_1.root_path import resource_path
 from module_3.handle_option_models import COLUMN_MAPPING
+from module_3.hud_renderer import render_compact_inspection_hud
 LOGO_WATERMARK = "Detected by YOLO V5 Architecture"
 from app_logger.app_logger import get_logger as _get_logger
 _log = _get_logger('source.v8')
@@ -45,9 +46,17 @@ class InspectionItemList(list):
         self.append(item)
 
 
-def draw_detections(image_rgb: np.ndarray, draw_list: list, fail_labels) -> np.ndarray:
+def draw_detections(
+    image_rgb: np.ndarray,
+    draw_list: list,
+    fail_labels,
+    hud_mode: str = "Show HUD",
+    out_meta: dict = None,
+) -> np.ndarray:
     # Tối ưu: Nếu không có detections và không có lỗi, trả về ngay ảnh gốc (tránh deep copy 15-35MB)
     if not fail_labels and not draw_list:
+        if isinstance(out_meta, dict):
+            out_meta['no_hud_img'] = image_rgb
         return image_rgb
 
     out = image_rgb.copy()
@@ -103,153 +112,20 @@ def draw_detections(image_rgb: np.ndarray, draw_list: list, fail_labels) -> np.n
         text_y = tag_y2 - baseline - pad_y
         cv2.putText(out, text, (text_x, text_y), cv2.FONT_HERSHEY_SIMPLEX, font_scale, text_color, font_thickness, cv2.LINE_AA)
 
-    # ── Fail labels HUD (Heads-Up Display) ────────────────────────────────
-    if not fail_labels and not draw_list:
-        return out
+    # ── Lưu ảnh nền chưa có HUD (phục vụ chuyển đổi Show/Hide/NG-Only HUD live mà không ảnh hưởng ảnh lưu QA/QC) ──
+    if isinstance(out_meta, dict):
+        out_meta['no_hud_img'] = out.copy()
 
-    img_h, img_w = out.shape[:2]
-
-    # Dynamic scaling based on image width
-    scale = max(0.6, img_w / 1200.0)
-    font = cv2.FONT_HERSHEY_SIMPLEX
-
-    font_scale_title = scale * 0.85
-    font_scale_body = scale * 0.65
-    thick_title = max(2, int(scale * 2.2))
-    thick_body = max(1, int(scale * 1.8))
-
-    pad = int(14 * scale)
-    line_spacing = int(10 * scale)
-
-    # Process items and classification
-    processed_items = []
-    ng_count = 0
-    ok_count = 0
-
-    if fail_labels:
-        # Hỗ trợ cả danh sách dict có cấu trúc (Phương án A) và chuỗi string truyền thống (backward compatibility)
-        for item in fail_labels:
-            if isinstance(item, dict):
-                is_ng = bool(item.get('is_ng', item.get('status') == 'NG'))
-                status_str = "NG" if is_ng else "OK"
-                clean_text = str(item.get('text') or f"{item.get('label', '')} - sl: {item.get('count', 0)}")
-            else:
-                lbl_str = str(item).strip()
-                is_ng = '*' in lbl_str.upper() or lbl_str.upper().startswith('NG') or '(VI PHẠM)' in lbl_str.upper()
-                clean_text = lbl_str
-                while clean_text.startswith('*') or clean_text.startswith(' '):
-                    clean_text = clean_text.lstrip('*').strip()
-
-                if clean_text.startswith('NG : ') or clean_text.startswith('NG:'):
-                    clean_text = clean_text.split(':', 1)[1].strip()
-                elif clean_text.startswith('OK : ') or clean_text.startswith('OK:'):
-                    clean_text = clean_text.split(':', 1)[1].strip()
-
-                status_str = "NG" if is_ng else "OK"
-
-            if is_ng:
-                ng_count += 1
-            else:
-                ok_count += 1
-
-            processed_items.append({
-                'status': status_str,
-                'is_ng': is_ng,
-                'text': clean_text
-            })
-
-        # Sắp xếp hiển thị: Các nhãn/Task NG đưa lên trước để người vận hành chú ý ngay, sau đó đến các nhãn OK
-        processed_items.sort(key=lambda x: (not x['is_ng'], x['text']))
-
-    is_overall_ng = ng_count > 0
-    overall_status_text = "NG" if is_overall_ng else "OK"
-    overall_color = COLOR_NG if is_overall_ng else COLOR_OK
-
-    # Calculate text sizes for HUD layout
-    title_text = "INSPECTION HUD (HBB)"
-    status_badge_text = f" STATUS: {overall_status_text} "
-
-    (tw_title, th_title), _ = cv2.getTextSize(title_text, font, font_scale_title, thick_title)
-    (tw_badge, th_badge), _ = cv2.getTextSize(status_badge_text, font, font_scale_title, thick_title)
-
-    header_w = tw_title + pad * 2 + tw_badge
-    header_h = max(th_title, th_badge)
-
-    det_count = len(draw_list)
-    stats_text = f"Objects: {det_count}  |  Passed: {ok_count}  |  Failed: {ng_count}"
-    (tw_stats, th_stats), _ = cv2.getTextSize(stats_text, font, font_scale_body, thick_body)
-
-    max_item_w = 0
-    item_heights = []
-    for item in processed_items:
-        tag_str = f"[{item['status']}] "
-        full_line = tag_str + item['text']
-        (tw_i, th_i), _ = cv2.getTextSize(full_line, font, font_scale_body, thick_body)
-        if tw_i > max_item_w:
-            max_item_w = tw_i
-        item_heights.append(th_i)
-
-    hud_w = max(header_w, tw_stats, max_item_w) + pad * 3
-
-    total_item_h = sum(item_heights) + len(item_heights) * line_spacing if item_heights else 0
-    hud_h = pad * 2 + header_h + line_spacing + th_stats + (line_spacing * 2 if processed_items else 0) + total_item_h + pad
-
-    # Position HUD at Bottom-Left with padding
-    hud_x1 = pad
-    hud_y2 = img_h - pad
-    hud_y1 = max(pad, hud_y2 - hud_h)
-    hud_x2 = min(img_w - pad, hud_x1 + hud_w)
-
-    # Draw semi-transparent dark HUD background card (ROI-only blend)
-    roi = out[hud_y1:hud_y2, hud_x1:hud_x2]
-    roi_overlay = roi.copy()
-    roi_overlay[:] = (18, 22, 30)
-    cv2.addWeighted(roi_overlay, 0.78, roi, 0.22, 0, roi)
-    out[hud_y1:hud_y2, hud_x1:hud_x2] = roi
-
-    # Draw HUD outer border box with status color accent
-    cv2.rectangle(out, (hud_x1, hud_y1), (hud_x2, hud_y2), overall_color, max(2, int(scale * 2)))
-
-    # Current Y drawing cursor inside HUD
-    curr_y = hud_y1 + pad + th_title
-
-    # 1. Render Title Text
-    cv2.putText(out, title_text, (hud_x1 + pad, curr_y), font, font_scale_title, (255, 255, 255), thick_title, cv2.LINE_AA)
-
-    # Render Status Badge on the right of title
-    badge_x1 = hud_x2 - pad - tw_badge
-    badge_y1 = curr_y - th_badge - 2
-    badge_y2 = curr_y + 4
-    cv2.rectangle(out, (badge_x1, badge_y1), (badge_x1 + tw_badge, badge_y2), overall_color, -1)
-    cv2.putText(out, status_badge_text, (badge_x1, curr_y), font, font_scale_title, (0, 0, 0), thick_title, cv2.LINE_AA)
-
-    # Separator Line
-    curr_y += line_spacing + 4
-    cv2.line(out, (hud_x1 + pad, curr_y), (hud_x2 - pad, curr_y), (80, 90, 110), max(1, int(scale)))
-
-    # 2. Render Statistics Line
-    curr_y += line_spacing + th_stats
-    cv2.putText(out, stats_text, (hud_x1 + pad, curr_y), font, font_scale_body, (200, 220, 240), thick_body, cv2.LINE_AA)
-
-    # 3. Render Detailed Items
-    if processed_items:
-        curr_y += line_spacing + 4
-        cv2.line(out, (hud_x1 + pad, curr_y), (hud_x2 - pad, curr_y), (50, 60, 80), max(1, int(scale)))
-
-        for item, th_i in zip(processed_items, item_heights):
-            curr_y += line_spacing + th_i
-
-            # Draw Tag "[ OK ]" or "[ NG ]"
-            tag_text = f"[{item['status']}]"
-            tag_color = COLOR_NG if item['is_ng'] else COLOR_OK
-
-            (tw_tag, _), _ = cv2.getTextSize(tag_text, font, font_scale_body, thick_body + 1)
-            cv2.putText(out, tag_text, (hud_x1 + pad, curr_y), font, font_scale_body, tag_color, thick_body + 1, cv2.LINE_AA)
-
-            # Draw Item Description & Stats
-            text_x = hud_x1 + pad + tw_tag + int(8 * scale)
-            cv2.putText(out, item['text'], (text_x, curr_y), font, font_scale_body, (230, 235, 240), thick_body, cv2.LINE_AA)
-
+    # ── Fail labels HUD (Heads-Up Display gọn đa cột, khống chế chiều cao) ──
+    out = render_compact_inspection_hud(
+        out,
+        draw_list,
+        fail_labels,
+        title_text="INSPECTION HUD (HBB)",
+        hud_mode=hud_mode,
+        max_height_ratio=0.45,
+        copy_image=False,
+    )
     return out
 
 def _read_model_config(model, model_column: list, keys_mapping: list) -> list:
@@ -657,7 +533,23 @@ class v5s:
             )
 
         # ── Chốt toàn bộ kết quả (nhãn + toán tử) rồi mới vẽ Bounding Boxes và HUD ──
-        result_image_rgb = draw_detections(image, draw_candidates, fail_labels)
+        # Ảnh trả về luôn đầy đủ HUD gọn đa cột để lưu ảnh QA/QC Detected còn nguyên 100% thông tin;
+        # đồng thời lưu snapshot không HUD vào pyuic._last_hud_context để UI live đổi chế độ tức thì.
+        hud_meta = {}
+        result_image_rgb = draw_detections(image, draw_candidates, fail_labels, out_meta=hud_meta)
+        hud_ctx = {
+            'result_id': id(result_image_rgb),
+            'no_hud_img': hud_meta.get('no_hud_img'),
+            'draw_list': list(draw_candidates),
+            'fail_labels': list(fail_labels),
+            'title_text': 'INSPECTION HUD (HBB)',
+        }
+        self._last_hud_context = hud_ctx
+        if pyuic is not None:
+            try:
+                pyuic._last_hud_context = hud_ctx
+            except Exception:
+                pass
 
         # Chuẩn bị danh sách cfg_rows độc lập trả về cho main_core (không làm bẩn cache pyuic)
         # TẤT CẢ các task có assign_register (kể cả không kích hoạt) đều được tập hợp để gửi biến trạng thái (_init_cfg_registers)

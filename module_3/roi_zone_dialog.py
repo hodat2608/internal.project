@@ -174,6 +174,14 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                     'count_operator': str(z.get('count_operator') or '<').strip(),
                     'target_role': str(z.get('target_role') or 'OK_LABEL').strip().upper(),
                     'condition_true_result': str(z.get('condition_true_result') or 'NG').strip().upper(),
+                    'size_filter_enabled': bool(z.get('size_filter_enabled', False)),
+                    'width_enabled': bool(z.get('width_enabled', True)),
+                    'width_op': str(z.get('width_op') or '>').strip(),
+                    'width_val': int(round(float(z.get('width_val', 0) or 0))),
+                    'height_enabled': bool(z.get('height_enabled', True)),
+                    'height_op': str(z.get('height_op') or '>').strip(),
+                    'height_val': int(round(float(z.get('height_val', 0) or 0))),
+                    'size_logic': str(z.get('size_logic') or 'AND').strip().upper(),
                     'follow_label_enabled': bool(z.get('follow_label_enabled', False)),
                     'anchor_label': str(z.get('anchor_label') or ''),
                     'follow_mode': str(z.get('follow_mode') or 'CENTER').upper(),
@@ -224,6 +232,14 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
             'count_operator': str(count_operator or '<').strip(),
             'target_role': str(target_role or 'OK_LABEL').strip().upper(),
             'condition_true_result': str(condition_true_result or 'NG').strip().upper(),
+            'size_filter_enabled': False,
+            'width_enabled': True,
+            'width_op': '>',
+            'width_val': 0,
+            'height_enabled': True,
+            'height_op': '>',
+            'height_val': 0,
+            'size_logic': 'AND',
             'follow_label_enabled': follow_label_enabled,
             'anchor_label': anchor_label,
             'follow_mode': follow_mode,
@@ -746,6 +762,14 @@ class MultiZoneCanvasWidget(QtWidgets.QWidget):
                     'count_operator': '<',
                     'target_role': 'OK_LABEL',
                     'condition_true_result': 'NG',
+                    'size_filter_enabled': False,
+                    'width_enabled': True,
+                    'width_op': '>',
+                    'width_val': 0,
+                    'height_enabled': True,
+                    'height_op': '>',
+                    'height_val': 0,
+                    'size_logic': 'AND',
                     'follow_label_enabled': False,
                     'anchor_label': '',
                     'follow_mode': 'CENTER',
@@ -1098,6 +1122,94 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         self.combo_position_mode.currentIndexChanged.connect(self._on_position_mode_changed)
         layout_zd.addRow("Kiểu Vị Trí (ROI):", self.combo_position_mode)
 
+        # Điều kiện kích thước Width / Height độc lập cho từng vùng INSPECTION
+        self.chk_size_filter = QtWidgets.QCheckBox("📏 Bật điều kiện kích thước (Width / Height)")
+        self.chk_size_filter.setStyleSheet("font-weight: 600; color: #0f172a;")
+        self.chk_size_filter.setToolTip(
+            "Chỉ áp dụng cho vùng INSPECTION:\n"
+            "Thiết lập ngưỡng Width / Height (pixel) độc lập cho từng vùng ROI.\n"
+            "Nguyên tắc NG luôn win: trong 1 vùng nếu có nhiều nhãn, chỉ cần 1 nhãn NG ⇒ vùng NG."
+        )
+        self.chk_size_filter.toggled.connect(self._on_size_filter_changed)
+        layout_zd.addRow("Lọc Kích Thước:", self.chk_size_filter)
+
+        self.size_filter_panel = QtWidgets.QFrame()
+        self.size_filter_panel.setStyleSheet(
+            "QFrame { background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; }"
+        )
+        size_panel_layout = QtWidgets.QVBoxLayout(self.size_filter_panel)
+        size_panel_layout.setContentsMargins(8, 6, 8, 6)
+        size_panel_layout.setSpacing(6)
+
+        _size_ops = [
+            ("Lớn hơn (>)", ">"),
+            ("Lớn hơn hoặc bằng (>=)", ">="),
+            ("Bé hơn (<)", "<"),
+            ("Bé hơn hoặc bằng (<=)", "<="),
+            ("Bằng (==)", "=="),
+            ("Khác (!=)", "!="),
+        ]
+
+        # Hàng Width
+        w_row = QtWidgets.QHBoxLayout()
+        w_row.setSpacing(6)
+        self.chk_size_width = QtWidgets.QCheckBox("Width:")
+        self.chk_size_width.setChecked(True)
+        self.chk_size_width.setFixedWidth(72)
+        self.chk_size_width.toggled.connect(self._on_size_filter_changed)
+        self.combo_width_op = QtWidgets.QComboBox()
+        for op_lbl, op_val in _size_ops:
+            self.combo_width_op.addItem(op_lbl, op_val)
+        self.combo_width_op.currentIndexChanged.connect(self._on_size_filter_changed)
+        self.spin_width_val = QtWidgets.QSpinBox()
+        self.spin_width_val.setRange(0, 20000)
+        self.spin_width_val.setSuffix(" px")
+        self.spin_width_val.setValue(0)
+        self.spin_width_val.setFixedWidth(105)
+        self.spin_width_val.valueChanged.connect(self._on_size_filter_changed)
+        w_row.addWidget(self.chk_size_width)
+        w_row.addWidget(self.combo_width_op, 1)
+        w_row.addWidget(self.spin_width_val)
+        size_panel_layout.addLayout(w_row)
+
+        # Hàng Height
+        h_row = QtWidgets.QHBoxLayout()
+        h_row.setSpacing(6)
+        self.chk_size_height = QtWidgets.QCheckBox("Height:")
+        self.chk_size_height.setChecked(True)
+        self.chk_size_height.setFixedWidth(72)
+        self.chk_size_height.toggled.connect(self._on_size_filter_changed)
+        self.combo_height_op = QtWidgets.QComboBox()
+        for op_lbl, op_val in _size_ops:
+            self.combo_height_op.addItem(op_lbl, op_val)
+        self.combo_height_op.currentIndexChanged.connect(self._on_size_filter_changed)
+        self.spin_height_val = QtWidgets.QSpinBox()
+        self.spin_height_val.setRange(0, 20000)
+        self.spin_height_val.setSuffix(" px")
+        self.spin_height_val.setValue(0)
+        self.spin_height_val.setFixedWidth(105)
+        self.spin_height_val.valueChanged.connect(self._on_size_filter_changed)
+        h_row.addWidget(self.chk_size_height)
+        h_row.addWidget(self.combo_height_op, 1)
+        h_row.addWidget(self.spin_height_val)
+        size_panel_layout.addLayout(h_row)
+
+        # Hàng Kết hợp AND / OR
+        logic_row = QtWidgets.QHBoxLayout()
+        logic_row.setSpacing(6)
+        lbl_logic = QtWidgets.QLabel("Kết hợp W & H:")
+        lbl_logic.setStyleSheet("border: none; color: #334155;")
+        self.combo_size_logic = QtWidgets.QComboBox()
+        self.combo_size_logic.addItem("VÀ (AND — Thỏa đồng thời cả Width và Height)", "AND")
+        self.combo_size_logic.addItem("HOẶC (OR — Chỉ cần thỏa Width hoặc Height)", "OR")
+        self.combo_size_logic.currentIndexChanged.connect(self._on_size_filter_changed)
+        logic_row.addWidget(lbl_logic)
+        logic_row.addWidget(self.combo_size_logic, 1)
+        size_panel_layout.addLayout(logic_row)
+
+        self.size_filter_panel.setVisible(False)
+        layout_zd.addRow("", self.size_filter_panel)
+
         self.combo_exclusion_scope = QtWidgets.QComboBox()
         self.combo_exclusion_scope.addItem("🔴 Bỏ qua đối tượng BÊN TRONG vùng ROI ", "INSIDE")
         self.combo_exclusion_scope.addItem("🟣 Bỏ qua đối tượng BÊN NGOÀI vùng ROI ", "OUTSIDE")
@@ -1113,9 +1225,9 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         self.combo_target_role.addItem("🟢 LABEL OK", "OK_LABEL")
         self.combo_target_role.addItem("🔴 LABEL NG", "NG_LABEL")
         self.combo_target_role.setToolTip(
-            "Chỉ áp dụng cho vùng PRESENCE:\n"
-            "- Nhãn OK: Dùng cho nhãn kiểm tra OK (EX: label_ok, chọn toán tử '!=' 2 -> có 2 là OK, khác 2 là NG).\n"
-            "- Nhãn NG: Dùng cho nhãn kiểm tra NG (VD: label_ng, chọn toán tử '>' 2 -> trên 2 là NG, <= 2 là OK)."
+            "Áp dụng cho vùng PRESENCE và vùng INSPECTION khi bật Lọc Kích Thước:\n"
+            "- LABEL OK (Nhãn linh kiện): Với INSPECTION lọc kích thước (Phán định = OK), không có đối tượng trong vùng ⇒ NG (thiếu linh kiện).\n"
+            "- LABEL NG (Nhãn lỗi, VD: bui_chi): Với INSPECTION lọc kích thước, không có đối tượng trong vùng ⇒ OK (sạch lỗi); chỉ khi có đối tượng mới xét W/H."
         )
         self.combo_target_role.currentIndexChanged.connect(self._on_presence_rule_changed)
         layout_zd.addRow("Loại Đối Tượng:", self.combo_target_role)
@@ -1402,6 +1514,14 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 'count_operator': '<',
                 'target_role': 'OK_LABEL',
                 'condition_true_result': 'NG',
+                'size_filter_enabled': False,
+                'width_enabled': True,
+                'width_op': '>',
+                'width_val': 0,
+                'height_enabled': True,
+                'height_op': '>',
+                'height_val': 0,
+                'size_logic': 'AND',
                 'follow_label_enabled': False,
                 'anchor_label': self.available_labels[0] if self.available_labels else '',
                 'follow_mode': 'CENTER'
@@ -1436,8 +1556,19 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                     'EDGE_BOTTOM': 'Cạnh dưới',
                 }
                 j_res = str(z.get('condition_true_result') or 'NG').strip().upper()
-                j_sfx = " | ⇒OK" if j_res == 'OK' else ""
-                type_display = f"🟢 INSPECTION ({pos_short_map.get(pos_mode, 'Tâm')}{j_sfx})"
+                sz_en = bool(z.get('size_filter_enabled', False)) and (bool(z.get('width_enabled', True)) or bool(z.get('height_enabled', True)))
+                if sz_en:
+                    sz_parts = []
+                    if bool(z.get('width_enabled', True)):
+                        sz_parts.append(f"W{z.get('width_op', '>')}{int(round(float(z.get('width_val', 0) or 0)))}")
+                    if bool(z.get('height_enabled', True)):
+                        sz_parts.append(f"H{z.get('height_op', '>')}{int(round(float(z.get('height_val', 0) or 0)))}")
+                    sz_join = " & " if str(z.get('size_logic') or 'AND').upper() == 'AND' else " | "
+                    role_short_sz = "NG" if str(z.get('target_role') or 'OK_LABEL').strip().upper() == 'NG_LABEL' else "OK"
+                    type_display = f"🟢 INSPECT ({role_short_sz} | {pos_short_map.get(pos_mode, 'Tâm')} | {sz_join.join(sz_parts)} ⇒{j_res})"
+                else:
+                    j_sfx = " | ⇒OK" if j_res == 'OK' else ""
+                    type_display = f"🟢 INSPECTION ({pos_short_map.get(pos_mode, 'Tâm')}{j_sfx})"
             elif z_type == 'EXCLUSION':
                 ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
                 type_display = "🟣 EXCLUSION (Ngoài)" if ex_scope == 'OUTSIDE' else "🔴 EXCLUSION (Trong)"
@@ -1529,6 +1660,28 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         idx_pos = self.combo_position_mode.findData(pos_mode)
         self.combo_position_mode.setCurrentIndex(idx_pos if idx_pos >= 0 else 0)
 
+        # Size Filter (Width / Height độc lập cho từng vùng INSPECTION)
+        self.chk_size_filter.setChecked(bool(z.get('size_filter_enabled', False)))
+        self.chk_size_width.setChecked(bool(z.get('width_enabled', True)))
+        w_op = str(z.get('width_op') or '>').strip()
+        if w_op == '=':
+            w_op = '=='
+        idx_wop = self.combo_width_op.findData(w_op)
+        self.combo_width_op.setCurrentIndex(idx_wop if idx_wop >= 0 else 0)
+        self.spin_width_val.setValue(int(round(float(z.get('width_val', 0) or 0))))
+
+        self.chk_size_height.setChecked(bool(z.get('height_enabled', True)))
+        h_op = str(z.get('height_op') or '>').strip()
+        if h_op == '=':
+            h_op = '=='
+        idx_hop = self.combo_height_op.findData(h_op)
+        self.combo_height_op.setCurrentIndex(idx_hop if idx_hop >= 0 else 0)
+        self.spin_height_val.setValue(int(round(float(z.get('height_val', 0) or 0))))
+
+        sz_logic = str(z.get('size_logic') or 'AND').strip().upper()
+        idx_szl = self.combo_size_logic.findData(sz_logic)
+        self.combo_size_logic.setCurrentIndex(idx_szl if idx_szl >= 0 else 0)
+
         # Exclusion Scope (Bên trong / Bên ngoài ROI cho EXCLUSION)
         ex_scope = str(z.get('exclusion_scope') or 'INSIDE').strip().upper()
         idx_ex = self.combo_exclusion_scope.findData(ex_scope)
@@ -1580,6 +1733,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         if rule_en:
             self._on_zone_type_changed(self.combo_zone_type.currentIndex())
         else:
+            self._update_size_filter_controls()
             self._update_zone_hint(self.combo_zone_type.currentIndex())
         self._updating_form = False
 
@@ -1610,6 +1764,8 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
     def _on_rule_enabled_toggled(self, checked: bool):
         if checked:
             self._apply_zone_type_control_states(self.combo_zone_type.currentIndex())
+        else:
+            self._update_size_filter_controls()
         self._update_zone_hint(self.combo_zone_type.currentIndex())
         if not self._updating_form:
             self._on_zone_field_changed()
@@ -1773,8 +1929,34 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         if not self._updating_form:
             self._on_zone_field_changed()
 
+    def _on_size_filter_changed(self, *_args):
+        self._update_size_filter_controls()
+        self._update_zone_hint(self.combo_zone_type.currentIndex())
+        if not self._updating_form:
+            self._on_zone_field_changed()
+
+    def _update_size_filter_controls(self):
+        is_inspect = self.grp_zone_rules.isChecked() and (self.combo_zone_type.currentIndex() == 0)
+        self.chk_size_filter.setEnabled(is_inspect)
+        size_on = is_inspect and self.chk_size_filter.isChecked()
+        self.size_filter_panel.setVisible(size_on)
+        self.size_filter_panel.setEnabled(size_on)
+
+        # Mở khóa combobox "Loại Đối Tượng" (LABEL OK / LABEL NG) khi INSPECTION bật Lọc Kích Thước
+        if is_inspect:
+            self.combo_target_role.setEnabled(size_on)
+
+        w_on = size_on and self.chk_size_width.isChecked()
+        h_on = size_on and self.chk_size_height.isChecked()
+        self.combo_width_op.setEnabled(w_on)
+        self.spin_width_val.setEnabled(w_on)
+        self.combo_height_op.setEnabled(h_on)
+        self.spin_height_val.setEnabled(h_on)
+        self.combo_size_logic.setEnabled(w_on and h_on)
+
     def _apply_zone_type_control_states(self, idx: int):
         if not self.grp_zone_rules.isChecked():
+            self.size_filter_panel.setVisible(False)
             return
         self.combo_zone_type.setEnabled(True)
         self.combo_zone_label.setEnabled(True)
@@ -1799,6 +1981,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             self.combo_count_operator.setEnabled(True)
             self.spin_min_count.setEnabled(True)
             self.combo_judgment.setEnabled(True)
+        self._update_size_filter_controls()
 
     def _update_zone_hint(self, idx: int):
         is_follow = self.chk_follow_label.isChecked()
@@ -1817,17 +2000,43 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
         if idx == 0:  # INSPECTION
             pos_mode = self.combo_position_mode.currentData() or 'CENTER'
-            pos_desc_map = {
-                'CENTER': f"khi <b>tâm (Center X, Center Y)</b> của nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
-                'EDGE': f"khi <b>bất kỳ cạnh nào</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
-                'EDGE_LEFT': f"khi <b>cạnh trái (X_MIN)</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
-                'EDGE_RIGHT': f"khi <b>cạnh phải (X_MAX)</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
-                'EDGE_TOP': f"khi <b>cạnh trên (Y_MIN)</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
-                'EDGE_BOTTOM': f"khi <b>cạnh dưới (Y_MAX)</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}",
-            }
-            pos_desc = pos_desc_map.get(pos_mode, pos_desc_map['CENTER'])
+            pos_short_desc = {
+                'CENTER': "tâm (Center X, Center Y)",
+                'EDGE': "bất kỳ cạnh nào",
+                'EDGE_LEFT': "cạnh trái (X_MIN)",
+                'EDGE_RIGHT': "cạnh phải (X_MAX)",
+                'EDGE_TOP': "cạnh trên (Y_MIN)",
+                'EDGE_BOTTOM': "cạnh dưới (Y_MAX)",
+            }.get(pos_mode, "tâm (Center X, Center Y)")
             self.lbl_zone_hint.setStyleSheet("background-color: #f8fafc; border-left: 3px solid #10b981; color: #334155; padding: 6px 8px; font-size: 10pt;")
-            self.lbl_zone_hint.setText(f"👉 <b>🟢 Vùng Kiểm Tra (Inspection){anchor_text}:</b> Đối tượng áp dụng {pos_desc}.")
+            if self.chk_size_filter.isChecked() and (self.chk_size_width.isChecked() or self.chk_size_height.isChecked()):
+                sz_conds = []
+                if self.chk_size_width.isChecked():
+                    sz_conds.append(f"<b>Width {self.combo_width_op.currentData()} {self.spin_width_val.value()}px</b>")
+                if self.chk_size_height.isChecked():
+                    sz_conds.append(f"<b>Height {self.combo_height_op.currentData()} {self.spin_height_val.value()}px</b>")
+                join_txt = " <b>VÀ</b> " if (self.combo_size_logic.currentData() or 'AND') == 'AND' else " <b>HOẶC</b> "
+                sz_expr = join_txt.join(sz_conds)
+                lbl_txt = self.combo_zone_label.currentText().strip() or "nhãn áp dụng"
+                t_role_sz = str(self.combo_target_role.currentData() or 'OK_LABEL').strip().upper()
+                role_txt_sz = "Nhãn lỗi (LABEL NG)" if t_role_sz == 'NG_LABEL' else "Nhãn đạt (LABEL OK)"
+                if t_role_sz == 'NG_LABEL':
+                    empty_rule_txt = f"Không có <b>'{lbl_txt}'</b> trong ROI ⇒ <b>OK</b>"
+                elif j_res == 'OK':
+                    empty_rule_txt = f"Không có <b>'{lbl_txt}'</b> trong ROI ⇒ <b>NG</b> (thiếu linh kiện)"
+                else:
+                    empty_rule_txt = f"Không có <b>'{lbl_txt}'</b> trong ROI ⇒ <b>OK</b>"
+                self.lbl_zone_hint.setText(
+                    f"👉 <b>🟢 Kiểm Tra Kích Thước (Inspection){anchor_text}:</b> "
+                    f"[{role_txt_sz}] Với mỗi <b>'{lbl_txt}'</b> có <b>{pos_short_desc}</b> nằm trong ROI: "
+                    f"nếu {sz_expr} ⇒ {j_hit_txt}. {empty_rule_txt}. "
+                    f"<i>(Nhiều nhãn trong vùng: chỉ cần 1 nhãn NG ⇒ NG; ngoài mọi vùng INSPECTION ⇒ bỏ qua/OK).</i>"
+                )
+            else:
+                self.lbl_zone_hint.setText(
+                    f"👉 <b>🟢 Vùng Kiểm Tra (Inspection){anchor_text}:</b> "
+                    f"Đối tượng áp dụng khi <b>{pos_short_desc}</b> của khung nhãn nằm trong vùng ROI ⇒ {j_hit_txt}."
+                )
         elif idx == 1:  # EXCLUSION
             ex_scope = self.combo_exclusion_scope.currentData() or 'INSIDE'
             if ex_scope == 'OUTSIDE':
@@ -1896,6 +2105,14 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
                 z['target_label'] = lbl_txt
 
             z['position_mode'] = self.combo_position_mode.currentData() or 'CENTER'
+            z['size_filter_enabled'] = self.chk_size_filter.isChecked()
+            z['width_enabled'] = self.chk_size_width.isChecked()
+            z['width_op'] = str(self.combo_width_op.currentData() or '>').strip()
+            z['width_val'] = int(self.spin_width_val.value())
+            z['height_enabled'] = self.chk_size_height.isChecked()
+            z['height_op'] = str(self.combo_height_op.currentData() or '>').strip()
+            z['height_val'] = int(self.spin_height_val.value())
+            z['size_logic'] = str(self.combo_size_logic.currentData() or 'AND').strip().upper()
             z['exclusion_scope'] = self.combo_exclusion_scope.currentData() or 'INSIDE'
             z['target_role'] = self.combo_target_role.currentData() or 'OK_LABEL'
             z['count_operator'] = self.combo_count_operator.currentData() or '<'

@@ -101,193 +101,20 @@ def _render_inspection_hud(
     draw_list: list,
     fail_labels,
     title_text: str = "INSPECTION HUD (OBB)",
+    hud_mode: str = "Show HUD",
+    max_height_ratio: float = 0.45,
 ) -> np.ndarray:
-    """Vẽ bảng INSPECTION HUD bán trong suốt góc dưới trái đồng phong cách hệ thống chính."""
-    if not fail_labels and not draw_list:
-        return out
-
-    img_h, img_w = out.shape[:2]
-    hud_scale = max(0.55, img_w / 1200.0)
-    font = cv2.FONT_HERSHEY_SIMPLEX
-
-    font_scale_title = hud_scale * 0.80
-    font_scale_body = hud_scale * 0.60
-    thick_title = max(2, int(hud_scale * 2.1))
-    thick_body = max(1, int(hud_scale * 1.6))
-
-    pad = max(8, int(14 * hud_scale))
-    line_spacing = max(6, int(10 * hud_scale))
-
-    processed_items = []
-    ng_count = 0
-    ok_count = 0
-
-    if fail_labels:
-        for item in fail_labels:
-            if isinstance(item, dict):
-                is_ng = bool(item.get('is_ng', item.get('status') == 'NG'))
-                status_str = "NG" if is_ng else "OK"
-                raw_text = str(item.get('text') or f"{item.get('label', '')} - sl: {item.get('count', 0)}")
-            else:
-                lbl_str = str(item).strip()
-                is_ng = '*' in lbl_str.upper() or lbl_str.upper().startswith('NG') or '(VI PHẠM)' in lbl_str.upper()
-                raw_text = lbl_str.lstrip('* ').strip()
-                if raw_text.startswith('NG : ') or raw_text.startswith('NG:'):
-                    raw_text = raw_text.split(':', 1)[1].strip()
-                elif raw_text.startswith('OK : ') or raw_text.startswith('OK:'):
-                    raw_text = raw_text.split(':', 1)[1].strip()
-                status_str = "NG" if is_ng else "OK"
-
-            clean_text = _to_ascii_hud(raw_text)
-            if not clean_text:
-                continue
-
-            if is_ng:
-                ng_count += 1
-            else:
-                ok_count += 1
-
-            processed_items.append({
-                'status': status_str,
-                'is_ng': is_ng,
-                'text': clean_text,
-            })
-
-        # Đưa các mục NG lên trước, sau đó đến các mục OK
-        processed_items.sort(key=lambda x: (not x['is_ng'], x['text']))
-
-    is_overall_ng = ng_count > 0
-    overall_status_text = "NG" if is_overall_ng else "OK"
-    overall_color = COLOR_NG if is_overall_ng else COLOR_OK
-
-    status_badge_text = f" STATUS: {overall_status_text} "
-    (tw_title, th_title), _ = cv2.getTextSize(title_text, font, font_scale_title, thick_title)
-    (tw_badge, th_badge), _ = cv2.getTextSize(status_badge_text, font, font_scale_title, thick_title)
-
-    header_w = tw_title + pad * 2 + tw_badge
-    header_h = max(th_title, th_badge)
-
-    det_count = len(draw_list)
-    stats_text = f"Objects: {det_count}  |  Passed: {ok_count}  |  Failed: {ng_count}"
-    (tw_stats, th_stats), _ = cv2.getTextSize(stats_text, font, font_scale_body, thick_body)
-
-    max_allowed_w = max(200, img_w - pad * 2)
-    max_body_w = max_allowed_w - pad * 3
-
-    # Nếu dòng nội dung quá dài so với chiều rộng ảnh, tự thu nhẹ font hoặc cắt gọn với '...'
-    def _measure_items(f_scale, f_thick):
-        max_w = 0
-        heights = []
-        for it in processed_items:
-            full_line = f"[{it['status']}]  {it['text']}"
-            (tw_i, th_i), _ = cv2.getTextSize(full_line, font, f_scale, f_thick)
-            if tw_i > max_w:
-                max_w = tw_i
-            heights.append(th_i)
-        return max_w, heights
-
-    max_item_w, item_heights = _measure_items(font_scale_body, thick_body)
-    if max_item_w > max_body_w and font_scale_body > 0.42:
-        ratio = max(0.68, max_body_w / float(max_item_w))
-        font_scale_body = max(0.42, font_scale_body * ratio)
-        thick_body = max(1, int(round(font_scale_body * 2.2)))
-        (tw_stats, th_stats), _ = cv2.getTextSize(stats_text, font, font_scale_body, thick_body)
-        max_item_w, item_heights = _measure_items(font_scale_body, thick_body)
-
-    # Cắt gọn từng dòng nếu vẫn vượt chiều rộng ảnh
-    for idx, it in enumerate(processed_items):
-        tag_prefix = f"[{it['status']}]  "
-        (tw_full, _), _ = cv2.getTextSize(tag_prefix + it['text'], font, font_scale_body, thick_body)
-        if tw_full > max_body_w:
-            txt = it['text']
-            while len(txt) > 12:
-                txt = txt[:-2]
-                (tw_try, _), _ = cv2.getTextSize(tag_prefix + txt + "...", font, font_scale_body, thick_body)
-                if tw_try <= max_body_w:
-                    break
-            it['text'] = txt + "..."
-    max_item_w, item_heights = _measure_items(font_scale_body, thick_body)
-
-    # Giới hạn số dòng nếu ảnh quá thấp so với tổng số item
-    max_allowed_h = max(120, img_h - pad * 2)
-    base_h = pad * 2 + header_h + line_spacing + th_stats + (line_spacing * 2 if processed_items else 0) + pad
-    visible_items = []
-    visible_heights = []
-    acc_h = base_h
-    for idx, (it, th_i) in enumerate(zip(processed_items, item_heights)):
-        step_h = th_i + line_spacing
-        remaining = len(processed_items) - idx
-        if remaining > 1 and (acc_h + step_h * 2) > max_allowed_h:
-            more_txt = f"... (+{remaining} more)"
-            (_, th_m), _ = cv2.getTextSize(more_txt, font, font_scale_body, thick_body)
-            visible_items.append({'status': 'OK', 'is_ng': False, 'text': more_txt, '_is_more': True})
-            visible_heights.append(th_m)
-            acc_h += th_m + line_spacing
-            break
-        visible_items.append(it)
-        visible_heights.append(th_i)
-        acc_h += step_h
-
-    hud_w = min(max_allowed_w, max(header_w, tw_stats, max_item_w) + pad * 3)
-    hud_h = min(max_allowed_h, acc_h)
-
-    hud_x1 = pad
-    hud_y2 = img_h - pad
-    hud_y1 = max(pad, hud_y2 - hud_h)
-    hud_x2 = min(img_w - pad, hud_x1 + hud_w)
-
-    if hud_y2 <= hud_y1 or hud_x2 <= hud_x1:
-        return out
-
-    # Nền card tối bán trong suốt (ROI-only blend)
-    roi = out[hud_y1:hud_y2, hud_x1:hud_x2]
-    roi_overlay = np.full_like(roi, (18, 22, 30))
-    cv2.addWeighted(roi_overlay, 0.78, roi, 0.22, 0, roi)
-    out[hud_y1:hud_y2, hud_x1:hud_x2] = roi
-
-    # Viền ngoài màu trạng thái tổng (Xanh OK / Đỏ NG)
-    cv2.rectangle(out, (hud_x1, hud_y1), (hud_x2, hud_y2), overall_color, max(2, int(hud_scale * 2)))
-
-    curr_y = hud_y1 + pad + th_title
-
-    # 1. Tiêu đề + Badge STATUS: OK / NG
-    cv2.putText(out, title_text, (hud_x1 + pad, curr_y), font, font_scale_title, (255, 255, 255), thick_title, cv2.LINE_AA)
-    badge_x1 = max(hud_x1 + pad + tw_title + 6, hud_x2 - pad - tw_badge)
-    badge_y1 = max(hud_y1 + 2, curr_y - th_badge - 2)
-    badge_y2 = min(hud_y2 - 2, curr_y + 4)
-    cv2.rectangle(out, (badge_x1, badge_y1), (min(hud_x2 - 2, badge_x1 + tw_badge), badge_y2), overall_color, -1)
-    cv2.putText(out, status_badge_text, (badge_x1, curr_y), font, font_scale_title, (0, 0, 0), thick_title, cv2.LINE_AA)
-
-    # Đường phân cách 1
-    curr_y += line_spacing + 4
-    cv2.line(out, (hud_x1 + pad, curr_y), (hud_x2 - pad, curr_y), (80, 90, 110), max(1, int(hud_scale)))
-
-    # 2. Dòng thống kê
-    curr_y += line_spacing + th_stats
-    cv2.putText(out, stats_text, (hud_x1 + pad, curr_y), font, font_scale_body, (200, 220, 240), thick_body, cv2.LINE_AA)
-
-    # 3. Danh sách chi tiết (Đơn nhãn + Task OK/NG kèm giá trị đo)
-    if visible_items:
-        curr_y += line_spacing + 4
-        cv2.line(out, (hud_x1 + pad, curr_y), (hud_x2 - pad, curr_y), (50, 60, 80), max(1, int(hud_scale)))
-
-        for item, th_i in zip(visible_items, visible_heights):
-            curr_y += line_spacing + th_i
-            if curr_y > hud_y2 - 4:
-                break
-            if item.get('_is_more'):
-                cv2.putText(out, item['text'], (hud_x1 + pad, curr_y), font, font_scale_body, (160, 175, 195), thick_body, cv2.LINE_AA)
-                continue
-
-            tag_text = f"[{item['status']}]"
-            tag_color = COLOR_NG if item['is_ng'] else COLOR_OK
-            (tw_tag, _), _ = cv2.getTextSize(tag_text, font, font_scale_body, thick_body + 1)
-            cv2.putText(out, tag_text, (hud_x1 + pad, curr_y), font, font_scale_body, tag_color, thick_body + 1, cv2.LINE_AA)
-
-            text_x = hud_x1 + pad + tw_tag + max(5, int(8 * hud_scale))
-            cv2.putText(out, item['text'], (text_x, curr_y), font, font_scale_body, (230, 235, 240), thick_body, cv2.LINE_AA)
-
-    return out
+    """Vẽ bảng INSPECTION HUD gọn đa cột dùng chung (bottom-left card)."""
+    from module_3.hud_renderer import render_compact_inspection_hud
+    return render_compact_inspection_hud(
+        out,
+        draw_list,
+        fail_labels,
+        title_text=title_text,
+        hud_mode=hud_mode,
+        max_height_ratio=max_height_ratio,
+        copy_image=False,
+    )
 
 
 def draw_obb_detections(
@@ -295,6 +122,8 @@ def draw_obb_detections(
     draw_list: list,
     fail_labels=None,
     angle_display_mode: str = 'SIGNED_90',
+    hud_mode: str = "Show HUD",
+    out_meta: dict = None,
 ) -> np.ndarray:
     """
     Vẽ kết quả OBB trực quan trên ảnh RGB:
@@ -383,8 +212,11 @@ def draw_obb_detections(
             cv2.LINE_AA,
         )
 
-    # Bảng INSPECTION HUD góc dưới trái (đồng bộ phong cách hệ thống chính)
-    out = _render_inspection_hud(out, draw_list, fail_labels, title_text="INSPECTION HUD (OBB)")
+    if isinstance(out_meta, dict):
+        out_meta['no_hud_img'] = out.copy()
+
+    # Bảng INSPECTION HUD góc dưới trái (gọn đa cột, đồng bộ phong cách hệ thống chính)
+    out = _render_inspection_hud(out, draw_list, fail_labels, title_text="INSPECTION HUD (OBB)", hud_mode=hud_mode)
     return out
 
 
@@ -690,10 +522,24 @@ class v8_obb:
                         except (ValueError, TypeError):
                             list_register[reg] = v_ok
 
-        # Bước 4: Vẽ khung xoay OBB + trục hướng + số độ + HUD
+        # Bước 4: Vẽ khung xoay OBB + trục hướng + số độ + HUD (luôn đầy đủ cho ảnh lưu QA/QC)
+        hud_meta = {}
         result_image_rgb = draw_obb_detections(
-            image, draw_candidates, fail_labels, angle_display_mode=angle_display_mode
+            image, draw_candidates, fail_labels, angle_display_mode=angle_display_mode, out_meta=hud_meta
         )
+        hud_ctx = {
+            'result_id': id(result_image_rgb),
+            'no_hud_img': hud_meta.get('no_hud_img'),
+            'draw_list': list(draw_candidates),
+            'fail_labels': list(fail_labels),
+            'title_text': 'INSPECTION HUD (OBB)',
+        }
+        self._last_hud_context = hud_ctx
+        if pyuic is not None:
+            try:
+                pyuic._last_hud_context = hud_ctx
+            except Exception:
+                pass
 
         # Bước 5: Trả danh sách cấu hình thanh ghi đầy đủ cho Cycle Frame / Single Frame
         final_cfg_rows = [dict(c) for c in cfg_rows if 'quantity' in c]

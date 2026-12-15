@@ -697,6 +697,11 @@ QComboBox QAbstractItemView::item:selected {
         </item>
         <item>
          <property name="text">
+          <string>Show HUD (ONLY NG)</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
           <string>Hide HUD</string>
          </property>
         </item>

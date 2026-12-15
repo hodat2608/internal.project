@@ -304,7 +304,21 @@ class v8s(v5s):
                 shot_complete=kwargs.get('shot_complete')
             )
 
-        result_image_rgb = draw_detections(image, draw_candidates, fail_labels)
+        hud_meta = {}
+        result_image_rgb = draw_detections(image, draw_candidates, fail_labels, out_meta=hud_meta)
+        hud_ctx = {
+            'result_id': id(result_image_rgb),
+            'no_hud_img': hud_meta.get('no_hud_img'),
+            'draw_list': list(draw_candidates),
+            'fail_labels': list(fail_labels),
+            'title_text': 'INSPECTION HUD (HBB)',
+        }
+        self._last_hud_context = hud_ctx
+        if pyuic is not None:
+            try:
+                pyuic._last_hud_context = hud_ctx
+            except Exception:
+                pass
 
         final_cfg_rows = [dict(c) for c in cfg_rows if 'quantity' in c]
         if tasks_for_model:

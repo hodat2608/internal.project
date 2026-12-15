@@ -2191,39 +2191,74 @@ class Process_Model:
             connect_db.connection.rollback()
             QMessageBox.critical(None, "Lỗi không xác định", str(e))
 
-    def save_display_mode(self,cursor,connection,item_code_id,display_mode,layout_mode,show_layout):
-        cursor.execute("""
-            SELECT * FROM mode_display
-            WHERE item_code_id = %s
-        """,(item_code_id,))
+    def _ensure_mode_display_hud_column(self, cursor, conn):
+        """Tự động bổ sung cột hud_mode vào bảng mode_display cho các DB cũ (gọi bên trong with _db_lock)."""
+        try:
+            cursor.execute("SHOW COLUMNS FROM mode_display LIKE 'hud_mode'")
+            if not cursor.fetchone():
+                cursor.execute(
+                    "ALTER TABLE mode_display ADD COLUMN hud_mode VARCHAR(255) NOT NULL DEFAULT 'Show HUD' AFTER show_layout"
+                )
+                if conn is not None and hasattr(conn, 'commit'):
+                    conn.commit()
+        except Exception as e:
+            # Nếu cột đã tồn tại hoặc DB không hỗ trợ SHOW COLUMNS (VD: SQLite mock test) thì bỏ qua an toàn
+            if "duplicate column" not in str(e).lower():
+                pass
+
+    def save_display_mode(self, cursor, connection, item_code_id, display_mode, layout_mode, show_layout, hud_mode=None):
+        from module_3.task_calculator_db import _db_lock
         conn = getattr(connection, 'connection', connection)
-        result_cursor = cursor.fetchall()
-        if result_cursor:
+        hud_val = str(hud_mode).strip() if hud_mode is not None and str(hud_mode).strip() else "Show HUD"
+        with _db_lock:
+            self._ensure_mode_display_hud_column(cursor, conn)
             cursor.execute("""
-                UPDATE mode_display
-                SET display_mode = %s, layout_mode = %s,show_layout = %s
+                SELECT id FROM mode_display
                 WHERE item_code_id = %s
-            """,(display_mode,layout_mode,show_layout,item_code_id))
-            conn.commit()
-        else:
+            """, (item_code_id,))
+            result_cursor = cursor.fetchall()
+            if result_cursor:
+                if hud_mode is None:
+                    cursor.execute("""
+                        UPDATE mode_display
+                        SET display_mode = %s, layout_mode = %s, show_layout = %s
+                        WHERE item_code_id = %s
+                    """, (display_mode, layout_mode, show_layout, item_code_id))
+                else:
+                    cursor.execute("""
+                        UPDATE mode_display
+                        SET display_mode = %s, layout_mode = %s, show_layout = %s, hud_mode = %s
+                        WHERE item_code_id = %s
+                    """, (display_mode, layout_mode, show_layout, hud_val, item_code_id))
+                conn.commit()
+            else:
+                cursor.execute("""
+                    INSERT INTO mode_display (item_code_id, display_mode, layout_mode, show_layout, hud_mode)
+                    VALUES (%s, %s, %s, %s, %s)
+                """, (item_code_id, display_mode, layout_mode, show_layout, hud_val))
+                conn.commit()
+
+    def load_display_mode(self, cursor, connection, item_code_id, ui):
+        from module_3.task_calculator_db import _db_lock
+        conn = getattr(connection, 'connection', connection)
+        with _db_lock:
+            self._ensure_mode_display_hud_column(cursor, conn)
             cursor.execute("""
-                INSERT INTO mode_display (item_code_id, display_mode, layout_mode,show_layout)
-                VALUES (%s, %s, %s,%s)
-            """,(item_code_id,display_mode,layout_mode,show_layout))
-            conn.commit()
-
-
-    def load_display_mode(self,cursor,connection,item_code_id,ui):
-        cursor.execute("""
-            SELECT display_mode, layout_mode,show_layout FROM mode_display
-            WHERE item_code_id = %s
-        """,(item_code_id,))
-        result_cursor = cursor.fetchone()
+                SELECT display_mode, layout_mode, show_layout, hud_mode FROM mode_display
+                WHERE item_code_id = %s
+            """, (item_code_id,))
+            result_cursor = cursor.fetchone()
         if result_cursor:
-            display_mode, layout_mode,show_layout = result_cursor
-            ui.comboBox_display_mode.setCurrentText(display_mode)
-            ui.comboBox_layout_mode_by.setCurrentText(layout_mode)
-            ui.comboBox_show_ui.setCurrentText(show_layout)
+            display_mode = result_cursor[0]
+            layout_mode = result_cursor[1]
+            show_layout = result_cursor[2]
+            hud_mode = result_cursor[3] if len(result_cursor) > 3 and result_cursor[3] else "Show HUD"
+            ui.comboBox_display_mode.setCurrentText(str(display_mode))
+            ui.comboBox_layout_mode_by.setCurrentText(str(layout_mode))
+            ui.comboBox_show_ui.setCurrentText(str(show_layout))
+            if hasattr(ui, 'comboBox_display_HUD') and ui.comboBox_display_HUD is not None:
+                from module_3.hud_renderer import normalize_hud_mode
+                ui.comboBox_display_HUD.setCurrentText(normalize_hud_mode(hud_mode))
             
 
             

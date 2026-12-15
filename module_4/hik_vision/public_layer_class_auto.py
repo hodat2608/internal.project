@@ -4,10 +4,12 @@ from PyQt5.QtCore import QObject, pyqtSignal, pyqtSlot, QThread, QMetaObject, Qt
 from core.MvCameraControl_class import *
 from core.MvErrorDefine_const import *
 from core.CameraParams_header import *
-from core.core_plus_auto import Initial_Device_Auto
-from core.CamOperation_class import *
-# from core.core_plus_auto_new import Initial_Device_Auto
-# from core.CamOperation_class_new import *
+# [BACKUP - MÃ CŨ]
+# from core.core_plus_auto import Initial_Device_Auto
+# from core.CamOperation_class import *
+# [MÃ MỚI - HỢP NHẤT AUTO + MANUAL]
+from core.core_plus_auto_all_new import Initial_Device_Auto
+from core.CamOperation_class_all_new import *
 import ctypes
 
 class Layer_Initial_Device_Auto(Initial_Device_Auto, QObject):

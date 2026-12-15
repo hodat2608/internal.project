@@ -220,6 +220,7 @@ TABLES = [
         display_mode    VARCHAR(255) NOT NULL,
         layout_mode     VARCHAR(255) NOT NULL,
         show_layout     VARCHAR(255) NOT NULL,
+        hud_mode        VARCHAR(255) NOT NULL DEFAULT 'Show HUD',
         item_code_id INT NOT NULL,
         FOREIGN KEY (item_code_id) REFERENCES ITEMS_CODE(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

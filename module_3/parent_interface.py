@@ -510,6 +510,7 @@ class Ui_MainWindow(object):
         self.comboBox_display_HUD.setObjectName("comboBox_display_HUD")
         self.comboBox_display_HUD.addItem("")
         self.comboBox_display_HUD.addItem("")
+        self.comboBox_display_HUD.addItem("")
         self.hlayout_mode.addWidget(self.comboBox_display_HUD)
         spacerItem = QtWidgets.QSpacerItem(40, 20, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
         self.hlayout_mode.addItem(spacerItem)
@@ -571,7 +572,8 @@ class Ui_MainWindow(object):
         self.comboBox_show_ui.setItemText(1, _translate("MainWindow", "Minimize"))
         self.comboBox_show_ui.setItemText(2, _translate("MainWindow", "Maximize"))
         self.comboBox_display_HUD.setItemText(0, _translate("MainWindow", "Show HUD"))
-        self.comboBox_display_HUD.setItemText(1, _translate("MainWindow", "Hide HUD"))
+        self.comboBox_display_HUD.setItemText(1, _translate("MainWindow", "Show HUD (ONLY NG)"))
+        self.comboBox_display_HUD.setItemText(2, _translate("MainWindow", "Hide HUD"))
 
 
 if __name__ == "__main__":

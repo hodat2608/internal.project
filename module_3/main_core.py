@@ -56,6 +56,7 @@ from module_3.handle_option_models import Process_Model
 from module_3.signal_transmission import Ui_MainWindow as AutomationInterface
 from module_3.signal_process import DataProcessSignal as signals 
 from module_3.config_status_logger import PLCConfigStatusLogger 
+from module_3.plc_toast_notifier import show_plc_mode_toast
 from module_4.hik_vision.pyuic5.hik_mvs_setting_device_list import Ui_MainWindow as Camera_Device
 from module_4.hik_vision.core.core_plus_manual import Initial_Device as Initial_Device_MVS_Manual
 from module_4.hik_vision.core.core_plus_auto import Initial_Device_Auto as Initial_Device_MVS_Auto
@@ -101,7 +102,7 @@ import os
 from module_1.root_path import get_trigger_file_path
 
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 import queue
@@ -165,6 +166,7 @@ class UISignals(QObject):
     set_user_index   = pyqtSignal(object, object, str, str)
     load_mode_params = pyqtSignal(str, str)
     update_mirror_ui = pyqtSignal(object, dict)
+    show_mode_toast  = pyqtSignal(str, str)
 
 
 # ---------------------------------------------------------------------------
@@ -199,9 +201,12 @@ class PLCWorkerModeAuto1(QThread):
         sleep_ms = self.MAX_SLEEP_MS
 
         while self.running:
+            triggered = 0
             try:
-                triggered = self.plc_handler._run_trigger_from_activated_mode()
+                # Quét chuyển mode TRƯỚC khi quét Trigger để nếu PLC kích chuyển mode cùng nhịp
+                # thì lập tức khóa nhận Trigger trước khi xử lý bất kỳ lệnh chụp nào.
                 self.plc_handler._activate_mode()
+                triggered = self.plc_handler._run_trigger_from_activated_mode()
                 self.plc_handler.reset_counter_from_plc()
             except Exception:
                 # Worker loop KHÔNG được chết — log rồi tiếp tục
@@ -287,6 +292,7 @@ class PLCHandler:
         self.signals.set_user_index.connect(self._on_set_user_index)
         self.signals.load_mode_params.connect(self._on_load_mode_params)
         self.signals.update_mirror_ui.connect(self._on_update_mirror_ui)
+        self.signals.show_mode_toast.connect(self._on_show_mode_toast, QtCore.Qt.QueuedConnection)
 
         self.worker_thread    = PLCWorkerModeAuto1(self)
         self.built_in_objects = {}
@@ -315,6 +321,16 @@ class PLCHandler:
         self.register_table_logging: dict = {}
         self._last_logging_plc_val: dict[str, Any] = {}
         self._last_mode_plc_val: dict[tuple, Any] = {}
+
+        # Khống chế an toàn Trigger <-> Chuyển Mode PLC (Interlock theo từng camera):
+        # - Chỉ cho phép nhận Trigger khi camera ĐÃ nhận sự kiện PLC kích chuyển mode VÀ chuyển mode hoàn tất.
+        # - Khi chưa kích chuyển mode hoặc đang trong quá trình chuyển mode -> chặn tuyệt đối mọi hoạt động phía sau Trigger.
+        self._mode_ready_for_trigger: dict[str, bool] = {}
+        self._mode_switching_keys: set[str] = set()
+        self._mode_switch_tokens: defaultdict[str, int] = defaultdict(int)
+        self._mode_switch_pending: dict[str, dict] = {}
+        self._mode_step_token_queues: defaultdict[tuple, deque] = defaultdict(deque)
+        self._last_trigger_block_log: dict[str, float] = {}
 
         self._cfg_registers_ok_values: defaultdict[str, dict]        = defaultdict(dict)
         self._cfg_registers_ng_values: defaultdict[str, dict]        = defaultdict(dict)
@@ -513,7 +529,7 @@ class PLCHandler:
                         pass
                 if attempt < max_retries:
                     time.sleep(retry_delay)
-            _log.error("[_write_plc_guaranteed][LOG] ❌ THẤT BẠI sau %d lần thử ghi %s=%s", max_retries, reg, target_val)
+            self._log_and_toast('error', "[_write_plc_guaranteed][LOG] ❌ THẤT BẠI sau %d lần thử ghi %s=%s", max_retries, reg, target_val)
             return False
 
         for attempt in range(1, max_retries + 1):
@@ -536,22 +552,26 @@ class PLCHandler:
                 try:
                     if read_val is not None and int(read_val) == target_val:
                         if attempt > 1:
-                            _log.info(
+                            self._log_and_toast(
+                                'info',
                                 "[_write_plc_guaranteed] Khôi phục ghi %s=%s thành công ở lần thử %d/%d (Read-back OK)",
                                 reg, target_val, attempt, max_retries
                             )
                         return True
-                    _log.warning(
+                    self._log_and_toast(
+                        'warning',
                         "[_write_plc_guaranteed] Read-back không khớp cho %s (kỳ vọng=%s, đọc lại=%s) - lần thử %d/%d",
                         reg, target_val, read_val, attempt, max_retries
                     )
                 except (ValueError, TypeError):
-                    _log.warning(
+                    self._log_and_toast(
+                        'warning',
                         "[_write_plc_guaranteed] Read-back giá trị lỗi cho %s (đọc lại=%r) - lần thử %d/%d",
                         reg, read_val, attempt, max_retries
                     )
             else:
-                _log.warning(
+                self._log_and_toast(
+                    'warning',
                     "[_write_plc_guaranteed] Ghi %s=%s không nhận được ACK OK (resp=%r) - lần thử %d/%d",
                     reg, target_val, write_res, attempt, max_retries
                 )
@@ -559,7 +579,8 @@ class PLCHandler:
             if attempt < max_retries:
                 time.sleep(retry_delay)
 
-        _log.error(
+        self._log_and_toast(
+            'error',
             "[_write_plc_guaranteed] ❌ THẤT BẠI hoàn toàn sau %d lần thử ghi %s=%s!",
             max_retries, reg, target_val
         )
@@ -1209,11 +1230,11 @@ class PLCHandler:
                         """, (norm_cam, str(mode_key), str(item_code), date_time))
                         conn.commit()
                         cursor.close()
-                        _log.info("[%s] Đã lưu mode_key kích lần cuối '%s' vào CSDL (Item: %s)", norm_cam, mode_key, item_code)
+                        self._log_and_toast('info', "[%s] Đã lưu mode_key kích lần cuối '%s' vào CSDL (Item: %s)", norm_cam, mode_key, item_code)
                     except Exception as e:
                         _log.error("Error writing camera mode save default to MySQL for %s: %s", norm_cam, e)
                 else:
-                    _log.warning("No database connection to save camera mode default for %s", norm_cam)
+                    self._log_and_toast('warning', "No database connection to save camera mode default for %s", norm_cam)
         except Exception as e:
             _log.error("write_camera_mode_save_default lock error for %s: %s", norm_cam, e)
 
@@ -1323,21 +1344,55 @@ class PLCHandler:
         self._update_trigger_cache()
         self._set_mode_reg_process()
         for cam_key, restored_mode in restored_cams.items():
+            # Đặt trước latch thanh ghi chuyển mode cho camera đã khôi phục từ DB,
+            # tránh trường hợp PLC vẫn giữ sẵn bit chuyển mode = ON từ trước lúc tắt app
+            # khiến _activate_mode() nạp lại UserSet lần thứ 2 ngay sau khi khởi động.
             try:
-                if hasattr(self, '_last_mode_plc_val') and isinstance(self._last_mode_plc_val, dict):
+                if self.processor and hasattr(self.processor, 'built_in_modes'):
                     modes_dict = self.processor.built_in_modes.get(cam_key, {}).get('modes', {})
-                    mode_val = modes_dict.get(restored_mode, {})
-                    reg = mode_val.get('register')
-                    val_on = mode_val.get('value_bit_on')
-                    if reg and val_on is not None:
-                        try:
-                            self._last_mode_plc_val[(cam_key, restored_mode, str(reg).strip())] = int(val_on)
-                        except (ValueError, TypeError):
-                            pass
-                self.load_user_set_selector_from_mode(target_camera=cam_key)
-                self.load_params_from_activated_mode(mode_name=restored_mode, target_camera=cam_key)
+                    reg = modes_dict.get(restored_mode, {}).get('register')
+                    val_on = modes_dict.get(restored_mode, {}).get('value_bit_on')
+                    if reg and val_on is not None and str(reg).strip() != "" and str(reg).strip().lower() not in ('none', 'no value'):
+                        self._last_mode_plc_val[(cam_key, restored_mode, str(reg).strip())] = int(val_on)
             except Exception as e:
+                _log.debug("Could not pre-latch mode register for %s (%s): %s", cam_key, restored_mode, e)
+
+            # Trường hợp tắt/bật lại phần mềm giữa ca (đã có mode lưu từ lần PLC kích trước đó):
+            # 1) Khóa Trigger ngay lập tức (_begin_mode_switch) trong khi nạp lại UserSet + Params.
+            # 2) Ngay khi nạp lại UserSet + Params hoàn tất 100% -> tự động mở khóa _mode_ready_for_trigger[cam_key] = True.
+            #    Nếu PLC đang giữ sẵn Trigger = ON từ trước lúc bật lại app thì sẽ lập tức nhận và xử lý ngay.
+            switch_token = self._begin_mode_switch(cam_key, restored_mode, source='startup_restore')
+            restore_failed = False
+            try:
+                self._log_and_toast(
+                    'info',
+                    "[%s] 🔒 Khởi động lại: đang tự khôi phục mode đã lưu '%s' (UserSet + Params) — Tạm khóa nhận Trigger",
+                    cam_key, restored_mode
+                )
+                us_dispatched = self.load_user_set_selector_from_mode(
+                    target_camera=cam_key, switch_token=switch_token
+                )
+                if not us_dispatched:
+                    self._complete_mode_switch_step(cam_key, 'user_set', token=switch_token)
+
+                params_dispatched = self.load_params_from_activated_mode(
+                    mode_name=restored_mode, target_camera=cam_key, switch_token=switch_token
+                )
+                if not params_dispatched:
+                    self._complete_mode_switch_step(cam_key, 'load_params', token=switch_token)
+            except Exception as e:
+                restore_failed = True
                 _log.error("Error restoring mode state on startup for %s (%s): %s", cam_key, restored_mode, e)
+                with self._mode_lock:
+                    info = self._mode_switch_pending.get(cam_key)
+                    if info and info.get('token') == switch_token:
+                        self._mode_switch_pending.pop(cam_key, None)
+                        self._mode_switching_keys.discard(cam_key)
+                        self._mode_ready_for_trigger[cam_key] = False
+            finally:
+                if not restore_failed:
+                    # Khôi phục lúc khởi động không có bước handshake thanh ghi PLC -> đánh dấu xong bước plc_handshake
+                    self._complete_mode_switch_step(cam_key, 'plc_handshake', token=switch_token)
 
     def _update_counter_settings(self,automation_ui):
         if automation_ui:
@@ -1382,7 +1437,7 @@ class PLCHandler:
 
                 if val_int != 0:
                     self._reset_counter(key)
-                    _log.info("[PLCHandler] Reset counter %s via register %s", key, reg)
+                    self._log_and_toast('info', "[PLCHandler] Reset counter %s via register %s", key, reg)
                     off_val = sig_info.get('off')
                     if off_val is not None and str(off_val).strip() != "" and str(off_val).strip().lower() not in ('none', 'no value'):
                         try:
@@ -1412,12 +1467,12 @@ class PLCHandler:
 
                     signals = values.get('signals')
                     if not isinstance(signals, dict) or not isinstance(signals.get(cam_mode), dict):
-                        _log.warning("[PLCHandler] Signals not found or invalid for mode: %s on camera %s", cam_mode, key)
+                        self._log_and_toast('warning', "[PLCHandler] Signals not found or invalid for mode: %s on camera %s", cam_mode, key)
                         continue
 
                     values_signals = signals[cam_mode].get('values_signals')
                     if not isinstance(values_signals, dict):
-                        _log.warning("[PLCHandler] values_signals is missing or invalid for mode: %s on camera %s", cam_mode, key)
+                        self._log_and_toast('warning', "[PLCHandler] values_signals is missing or invalid for mode: %s on camera %s", cam_mode, key)
                         continue
 
                     cam_dict = {}
@@ -1442,7 +1497,7 @@ class PLCHandler:
 
             self.dict_signal_complete = new_dict
 
-        _log.info("[PLCHandler] Updated dict_signal_complete (target_camera=%s)", target_camera or "ALL")
+        self._log_and_toast('info', "[PLCHandler] Updated dict_signal_complete (target_camera=%s)", target_camera or "ALL")
 
     def _find_mode_mapping(self, camera_key, mode_key):
         mapping = self.built_in_mapping_mode.get(camera_key, {}).get('mapping', {})
@@ -1481,7 +1536,7 @@ class PLCHandler:
                     signals = values.get('signals')
                     mode_signals = signals.get(cam_mode) if isinstance(signals, dict) else None
                     if not isinstance(mode_signals, dict):
-                        _log.warning("[PLCHandler] Signals not found or invalid for mode: %s on camera %s", cam_mode, key)
+                        self._log_and_toast('warning', "[PLCHandler] Signals not found or invalid for mode: %s on camera %s", cam_mode, key)
                         continue
 
                     if trigger_selected is None:
@@ -1494,13 +1549,13 @@ class PLCHandler:
                     vals_sig = mode_signals.get('values_signals')
                     target_reg = vals_sig.get(trigger) if isinstance(vals_sig, dict) else None
                     if not target_reg:
-                        _log.warning("[PLCHandler] Target register not found for trigger: %s on camera %s", trigger, key)
+                        self._log_and_toast('warning', "[PLCHandler] Target register not found for trigger: %s on camera %s", trigger, key)
                         continue
 
                     read_value_on  = target_reg.get('read_value_on')
                     read_value_off = target_reg.get('read_value_off')
                     if read_value_on is None or str(read_value_on).strip() == "" or str(read_value_on).strip().lower() == 'none':
-                        _log.warning("[PLCHandler] Target register ON value not found for key: %s on camera %s", trigger, key)
+                        self._log_and_toast('warning', "[PLCHandler] Target register ON value not found for key: %s on camera %s", trigger, key)
                         continue
 
                     off_val = None
@@ -1520,8 +1575,11 @@ class PLCHandler:
 
                 self._active_triggers = list(existing_triggers.values())
 
-            _log.info("[PLCHandler] Trigger cache updated (target_camera=%s, count=%s)",
-                      target_camera or "ALL", len(self._active_triggers))
+            self._log_and_toast(
+                'info',
+                "[PLCHandler] Trigger cache updated (target_camera=%s, count=%s)",
+                target_camera or "ALL", len(self._active_triggers)
+            )
         except Exception:
             _log.exception("[PLCHandler] _update_trigger_cache failed")
 
@@ -1540,6 +1598,144 @@ class PLCHandler:
                     del self._last_mode_plc_val[k]
         else:
             self._last_mode_plc_val.clear()
+
+    def _has_plc_mode_register(self, cam_key: str) -> bool:
+        """Kiểm tra camera cam_key có cấu hình ít nhất 1 thanh ghi chuyển mode PLC hợp lệ hay không."""
+        if not self.processor or not getattr(self.processor, 'built_in_modes', None):
+            return False
+        values = self.processor.built_in_modes.get(cam_key)
+        if not values:
+            alt_key = f"built-in-{cam_key}" if not str(cam_key).startswith("built-in-") else str(cam_key)
+            values = self.processor.built_in_modes.get(alt_key)
+        if not isinstance(values, dict):
+            return False
+        modes_dict = values.get('modes', {}) or {}
+        for _mk, mv in modes_dict.items():
+            if not isinstance(mv, dict):
+                continue
+            reg = mv.get('register')
+            val_on = mv.get('value_bit_on')
+            if reg and str(reg).strip() != "" and str(reg).strip().lower() not in ('none', 'no value') and val_on is not None:
+                return True
+        return False
+
+    def _resolve_interlock_cam_key(self, cam_key: str) -> str:
+        """Chuẩn hóa khóa camera dùng thống nhất cho cơ chế khóa liên động Trigger <-> Chuyển Mode."""
+        k = str(cam_key or '').strip()
+        if not k:
+            return k
+        if k in self._mode_switch_pending or k in self._mode_switching_keys or k in self._mode_ready_for_trigger:
+            return k
+        alt = f"built-in-{k}" if not k.startswith("built-in-") else k.removeprefix("built-in-")
+        if alt in self._mode_switch_pending or alt in self._mode_switching_keys or alt in self._mode_ready_for_trigger:
+            return alt
+        return k
+
+    def _begin_mode_switch(self, cam_key: str, mode_key: str, source: str = 'plc') -> int:
+        """
+        Đánh dấu camera bắt đầu quá trình chuyển mode (từ PLC hoặc khôi phục mode đã lưu lúc khởi động):
+        - Khóa ngay nhận Trigger (_mode_switching_keys.add + _mode_ready_for_trigger=False).
+        - Sinh token mới để bảo vệ khi PLC kích chuyển mode liên tiếp (tránh callback cũ mở khóa nhầm).
+        """
+        with self._mode_lock:
+            self._mode_switch_tokens[cam_key] += 1
+            token = self._mode_switch_tokens[cam_key]
+            self._mode_switching_keys.add(cam_key)
+            self._mode_ready_for_trigger[cam_key] = False
+            self._mode_switch_pending[cam_key] = {
+                'token': token,
+                'mode': mode_key,
+                'source': source,
+                'steps': {'plc_handshake', 'user_set', 'load_params'},
+            }
+            return token
+
+    def _enqueue_mode_step_token(self, cam_key: str, step_name: str, token: int):
+        with self._mode_lock:
+            self._mode_step_token_queues[(cam_key, step_name)].append(token)
+
+    def _complete_mode_switch_step(self, cam_key: str, step_name: str, token: int = None):
+        """
+        Đánh dấu 1 bước con trong quá trình chuyển mode đã hoàn tất (plc_handshake / user_set / load_params).
+        Chỉ khi TẤT CẢ các bước của token mới nhất hoàn tất mới mở khóa cho phép nhận Trigger từ PLC.
+        """
+        if not cam_key:
+            return
+        with self._mode_lock:
+            resolved_key = self._resolve_interlock_cam_key(cam_key)
+            if token is None:
+                q = self._mode_step_token_queues.get((resolved_key, step_name))
+                if q:
+                    token = q.popleft()
+                else:
+                    return
+            info = self._mode_switch_pending.get(resolved_key)
+            if not info or info.get('token') != token:
+                return
+            info['steps'].discard(step_name)
+            if not info['steps']:
+                finished_mode = info.get('mode', '')
+                finish_source = info.get('source', 'plc')
+                self._mode_switch_pending.pop(resolved_key, None)
+                self._mode_switching_keys.discard(resolved_key)
+                self._mode_ready_for_trigger[resolved_key] = True
+                self._last_trigger_block_log.pop(resolved_key, None)
+                if finish_source == 'startup_restore':
+                    self._log_and_toast(
+                        'info',
+                        "[%s] ✅ Khôi phục mode đã lưu '%s' hoàn tất 100%% (UserSet + Params) — ĐÃ MỞ KHÓA nhận Trigger từ PLC!",
+                        resolved_key, finished_mode
+                    )
+                else:
+                    self._log_and_toast(
+                        'info',
+                        "[%s] ✅ Chuyển mode '%s' hoàn tất (UserSet + Params + Handshake) — ĐÃ MỞ KHÓA nhận Trigger từ PLC!",
+                        resolved_key, finished_mode
+                    )
+
+    def _on_show_mode_toast(self, level: str, message: str):
+        """Slot chạy hoàn toàn ngoài tiến trình chính (QueuedConnection trên Main GUI Thread) để hiện thanh toast 1s."""
+        try:
+            show_plc_mode_toast(level=level, message=message, duration_ms=1000)
+        except Exception:
+            pass
+
+    def _log_and_toast(self, level: str, fmt: str, *args):
+        """
+        Ghi log chuẩn (_log.info / _log.warning / _log.error) và phát tín hiệu hiển thị thanh thông báo nhỏ (1s) ngoài tiến trình.
+        Tuyệt đối không chặn luồng chính, mọi ngoại lệ từ lớp hiển thị đều bị cô lập.
+        """
+        lvl = str(level).lower()
+        if lvl == 'error':
+            _log.error(fmt, *args)
+        elif lvl == 'warning':
+            _log.warning(fmt, *args)
+        else:
+            _log.info(fmt, *args)
+        try:
+            msg = (fmt % args) if args else str(fmt)
+            if hasattr(self, 'signals') and hasattr(self.signals, 'show_mode_toast'):
+                self.signals.show_mode_toast.emit(lvl, msg)
+        except Exception:
+            pass
+
+    def _is_trigger_allowed_for_camera(self, cam_key: str) -> tuple:
+        """
+        Kiểm tra camera có được phép nhận Trigger từ PLC hay không:
+        1. Nếu đang trong quá trình chuyển mode hoặc đang khôi phục mode lúc khởi động (_mode_switching_keys) -> CHẶN (False).
+        2. Nếu camera có cấu hình thanh ghi chuyển mode PLC nhưng chưa có mode nào được kích hoạt/khôi phục
+           hoàn tất (_mode_ready_for_trigger != True) -> CHẶN (False).
+        """
+        with self._mode_lock:
+            resolved_key = self._resolve_interlock_cam_key(cam_key)
+            if resolved_key in self._mode_switching_keys:
+                info = self._mode_switch_pending.get(resolved_key) or {}
+                if info.get('source') == 'startup_restore':
+                    return False, "Đang khôi phục mode đã lưu (UserSet + Params) lúc khởi động"
+                return False, "Đang trong quá trình chuyển mode từ PLC"
+            if self._has_plc_mode_register(resolved_key) and not self._mode_ready_for_trigger.get(resolved_key, False):
+                return False, "Chưa nhận sự kiện PLC kích chuyển mode hoàn tất"
+            return True, ""
 
     def _activate_mode(self):
         try:
@@ -1599,45 +1795,66 @@ class PLCHandler:
                         if plc_val != target_on:
                             continue
 
-                        # Cập nhật mode độc lập cho riêng camera cam_key
-                        with self._mode_lock:
-                            self.camera_modes[cam_key] = mode_key
-                            self.default_mode = mode_key
+                        # Khóa nhận Trigger ngay khi phát hiện sự kiện PLC kích chuyển mode
+                        switch_token = self._begin_mode_switch(cam_key, mode_key)
+                        try:
+                            # Cập nhật mode độc lập cho riêng camera cam_key
+                            with self._mode_lock:
+                                self.camera_modes[cam_key] = mode_key
+                                self.default_mode = mode_key
 
-                        # Cơ chế lưu lại mode_key của lần kick cuối cùng của từng camera riêng
-                        self.write_camera_mode_save_default(cam_key, mode_key)
+                            # Cơ chế lưu lại mode_key của lần kick cuối cùng của từng camera riêng
+                            self.write_camera_mode_save_default(cam_key, mode_key)
 
-                        mode_name, _ = self._find_mode_mapping(cam_key, mode_key)
-                        _log.info("[%s] Kích hoạt mode '%s' (mapping=%s) từ thanh ghi %s=%s",
-                                  cam_key, mode_key, mode_name, register, current_value)
+                            mode_name, _ = self._find_mode_mapping(cam_key, mode_key)
+                            self._log_and_toast(
+                                'info',
+                                "[%s] 🔒 Bắt đầu chuyển mode '%s' (mapping=%s) từ thanh ghi %s=%s — Tạm khóa nhận Trigger",
+                                cam_key, mode_key, mode_name, register, current_value
+                            )
 
-                        # Chỉ đổi UserSet, nạp tham số và cập nhật trigger cho RIÊNG camera cam_key
-                        self.load_user_set_selector_from_mode(target_camera=cam_key)
-                        self.load_params_from_activated_mode(mode_name=mode_key, target_camera=cam_key)
-                        self._update_trigger_cache(target_camera=cam_key)
-                        self._set_mode_reg_process(target_camera=cam_key)
+                            # Chỉ đổi UserSet, nạp tham số và cập nhật trigger cho RIÊNG camera cam_key
+                            us_dispatched = self.load_user_set_selector_from_mode(
+                                target_camera=cam_key, switch_token=switch_token
+                            )
+                            if not us_dispatched:
+                                self._complete_mode_switch_step(cam_key, 'user_set', token=switch_token)
 
-                        # Tắt bit kích hoạt (handshake với PLC nếu có value_bit_off)
-                        if value_bit_off is not None and str(value_bit_off).strip() != "" and str(value_bit_off).strip().lower() not in ('none', 'no value'):
-                            try:
-                                self._safe_write_plc(str(register), int(value_bit_off))
-                                if reg_str in plc_read_cache:
-                                    del plc_read_cache[reg_str]
-                            except (TypeError, ValueError):
-                                pass
+                            params_dispatched = self.load_params_from_activated_mode(
+                                mode_name=mode_key, target_camera=cam_key, switch_token=switch_token
+                            )
+                            if not params_dispatched:
+                                self._complete_mode_switch_step(cam_key, 'load_params', token=switch_token)
+
+                            self._update_trigger_cache(target_camera=cam_key)
+                            self._set_mode_reg_process(target_camera=cam_key)
+
+                            # Tắt bit kích hoạt (handshake với PLC nếu có value_bit_off)
+                            if value_bit_off is not None and str(value_bit_off).strip() != "" and str(value_bit_off).strip().lower() not in ('none', 'no value'):
+                                try:
+                                    self._safe_write_plc(str(register), int(value_bit_off))
+                                    if reg_str in plc_read_cache:
+                                        del plc_read_cache[reg_str]
+                                except (TypeError, ValueError):
+                                    pass
+                        finally:
+                            self._complete_mode_switch_step(cam_key, 'plc_handshake', token=switch_token)
                     except (TypeError, ValueError) as e:
                         _log.debug("[PLCHandler] _activate_mode value error for register %s on %s: %s", register, cam_key, e)
                         continue
         except Exception:
             _log.exception("[PLCHandler] _activate_mode unexpected error")
 
-    def load_params_from_activated_mode(self, mode_name=None, target_camera=None):
+    def load_params_from_activated_mode(self, mode_name=None, target_camera=None, switch_token: int = None) -> bool:
         mode_str = mode_name or ""
         cam_str = target_camera or ""
+        if switch_token is not None and cam_str:
+            self._enqueue_mode_step_token(cam_str, 'load_params', switch_token)
         if threading.current_thread() is threading.main_thread():
             self._load_params_signals_mode(mode_str, cam_str)
         else:
             self.signals.load_mode_params.emit(mode_str, cam_str)
+        return True
 
     def _on_load_mode_params(self, mode_name: str, target_camera: str = ""):
         self._load_params_signals_mode(mode_name, target_camera)
@@ -1651,96 +1868,101 @@ class PLCHandler:
             _log.debug("Lỗi cập nhật giao diện Mirror: %s", e)
 
     def _load_params_signals_mode(self, mode_name: str = "", target_camera: str = ""):
-        if not self.built_in_objects:
-            return
+        try:
+            if not self.built_in_objects:
+                return
 
-        cursor = None
-        connect_db = None
-        if self.processor and hasattr(self.processor, 'db_manager') and self.processor.db_manager:
-            cursor = self.processor.db_manager.cursor
-            connect_db = self.processor.db_manager.connect_db
+            cursor = None
+            connect_db = None
+            if self.processor and hasattr(self.processor, 'db_manager') and self.processor.db_manager:
+                cursor = self.processor.db_manager.cursor
+                connect_db = self.processor.db_manager.connect_db
 
-        if cursor is None:
-            _log.warning("[PLCHandler] Cannot load params for mode %s: db_manager cursor is None", mode_name)
-            return
+            if cursor is None:
+                self._log_and_toast('warning', "[PLCHandler] Cannot load params for mode %s: db_manager cursor is None", mode_name)
+                return
 
-        from module_3.task_calculator_db import _db_lock, ensure_connection_alive
-        with _db_lock:
-            ensure_connection_alive(cursor)
-            targets = [target_camera] if target_camera else list(self.built_in_objects.keys())
-            for key in targets:
-                values = self.built_in_objects.get(key)
-                if not values:
-                    continue
+            from module_3.task_calculator_db import _db_lock, ensure_connection_alive
+            with _db_lock:
+                ensure_connection_alive(cursor)
+                targets = [target_camera] if target_camera else list(self.built_in_objects.keys())
+                for key in targets:
+                    values = self.built_in_objects.get(key)
+                    if not values:
+                        continue
 
-                cam_mode = mode_name or self.camera_modes.get(key, self.default_mode)
-                if not cam_mode:
-                    continue
+                    cam_mode = mode_name or self.camera_modes.get(key, self.default_mode)
+                    if not cam_mode:
+                        continue
 
-                automation_ui = values.get('automation_ui')
-                signals_processor = values.get('signals_processor') or getattr(automation_ui, 'signals_processor', None)
-                camera_id = values.get('camera_id') or getattr(automation_ui, 'camera_id', None)
-                item_code_id = values.get('item_code_id') or getattr(automation_ui, 'item_code_id', None)
-                models = values.get('models') or getattr(automation_ui, 'models', None)
+                    automation_ui = values.get('automation_ui')
+                    signals_processor = values.get('signals_processor') or getattr(automation_ui, 'signals_processor', None)
+                    camera_id = values.get('camera_id') or getattr(automation_ui, 'camera_id', None)
+                    item_code_id = values.get('item_code_id') or getattr(automation_ui, 'item_code_id', None)
+                    models = values.get('models') or getattr(automation_ui, 'models', None)
 
-                if not signals_processor:
-                    continue
+                    if not signals_processor:
+                        continue
 
-                try:
-                    # 1. Tải mapping thông số tín hiệu của mode từ Database
-                    mode_auto_id = signals_processor.load_params_signals_from_gui_mapping_db(
-                        cursor, camera_id, mode_name=cam_mode, show_message=False
-                    )
-                    if mode_auto_id:
-                        if connect_db:
-                            num_models_str = str(len(models)) if models else "0"
-                            signals_processor.load_shotxmodel_from_db(
-                                cursor, connect_db, mode_auto_id, num_models_str
-                            )
-                        if hasattr(signals_processor, 'load_counter_shot'):
-                            signals_processor.load_counter_shot(
-                                cursor, mode_auto_id=mode_auto_id, connect_db=connect_db
-                            )
-                        shot_complete, dict_shot = signals_processor.dict_shotxmodel()
-                        values['shot'] = dict_shot
-                        values['shot_complete'] = shot_complete
-                        _log.info("[%s] Tải thành công mode '%s': %s shots, mapping=%s", key, cam_mode, shot_complete, dict_shot)
-                    else:
-                        _log.warning("[%s] Chế độ '%s' chưa được cấu hình tín hiệu trong CSDL cho camera_id=%s", key, cam_mode, camera_id)
-
-                    # 2. Lưu bảng thông số tín hiệu an toàn vào dictionary 'signals'
-                    if hasattr(signals_processor, 'get_table_params'):
-                        tbl_params = signals_processor.get_table_params()
-                        if tbl_params:
-                            if not isinstance(values.get('signals'), dict):
-                                values['signals'] = {}
-                            signals_dict = values['signals']
-
-                            if not isinstance(signals_dict.get(cam_mode), dict):
-                                signals_dict[cam_mode] = {}
-                            signals_dict[cam_mode]['values_signals'] = tbl_params
-                            _log.debug("[%s] Đã cập nhật bảng thông số tín hiệu cho mode '%s'", key, cam_mode)
-                        else:
-                            _log.warning("[%s] Bảng thông số tín hiệu (table_params) trống hoặc chưa cấu hình cho mode '%s'", key, cam_mode)
-
-                    # 3. Kiểm tra Logger ban đầu
-                    if hasattr(automation_ui, 'config_logger') and automation_ui.config_logger:
-                        item_code_text = automation_ui.comboBox_Itemcode.currentText() if hasattr(automation_ui, 'comboBox_Itemcode') else ""
-                        automation_ui.config_logger.check_initial_db(
-                            cursor,
-                            camera_id,
-                            item_code_id,
-                            cam_mode,
-                            item_code_text
+                    try:
+                        # 1. Tải mapping thông số tín hiệu của mode từ Database
+                        mode_auto_id = signals_processor.load_params_signals_from_gui_mapping_db(
+                            cursor, camera_id, mode_name=cam_mode, show_message=False
                         )
-                except Exception as e:
-                    _log.warning("[%s] Không thể tải đầy đủ thông số cho mode '%s' (camera_id=%s): %s", key, cam_mode, camera_id, e)
+                        if mode_auto_id:
+                            if connect_db:
+                                num_models_str = str(len(models)) if models else "0"
+                                signals_processor.load_shotxmodel_from_db(
+                                    cursor, connect_db, mode_auto_id, num_models_str
+                                )
+                            if hasattr(signals_processor, 'load_counter_shot'):
+                                signals_processor.load_counter_shot(
+                                    cursor, mode_auto_id=mode_auto_id, connect_db=connect_db
+                                )
+                            shot_complete, dict_shot = signals_processor.dict_shotxmodel()
+                            values['shot'] = dict_shot
+                            values['shot_complete'] = shot_complete
+                            self._log_and_toast('info', "[%s] Tải thành công mode '%s': %s shots, mapping=%s", key, cam_mode, shot_complete, dict_shot)
+                        else:
+                            self._log_and_toast('warning', "[%s] Chế độ '%s' chưa được cấu hình tín hiệu trong CSDL cho camera_id=%s", key, cam_mode, camera_id)
 
-        # Cập nhật cache trigger và signal complete chỉ cho target_camera (hoặc tất cả nếu rỗng)
-        self._update_trigger_cache(target_camera=target_camera if target_camera else None)
-        self._set_mode_reg_process(target_camera=target_camera if target_camera else None)
+                        # 2. Lưu bảng thông số tín hiệu an toàn vào dictionary 'signals'
+                        if hasattr(signals_processor, 'get_table_params'):
+                            tbl_params = signals_processor.get_table_params()
+                            if tbl_params:
+                                if not isinstance(values.get('signals'), dict):
+                                    values['signals'] = {}
+                                signals_dict = values['signals']
 
-    def load_user_set_selector_from_mode(self, target_camera=None):
+                                if not isinstance(signals_dict.get(cam_mode), dict):
+                                    signals_dict[cam_mode] = {}
+                                signals_dict[cam_mode]['values_signals'] = tbl_params
+                                _log.debug("[%s] Đã cập nhật bảng thông số tín hiệu cho mode '%s'", key, cam_mode)
+                            else:
+                                self._log_and_toast('warning', "[%s] Bảng thông số tín hiệu (table_params) trống hoặc chưa cấu hình cho mode '%s'", key, cam_mode)
+
+                        # 3. Kiểm tra Logger ban đầu
+                        if hasattr(automation_ui, 'config_logger') and automation_ui.config_logger:
+                            item_code_text = automation_ui.comboBox_Itemcode.currentText() if hasattr(automation_ui, 'comboBox_Itemcode') else ""
+                            automation_ui.config_logger.check_initial_db(
+                                cursor,
+                                camera_id,
+                                item_code_id,
+                                cam_mode,
+                                item_code_text
+                            )
+                    except Exception as e:
+                        self._log_and_toast('warning', "[%s] Không thể tải đầy đủ thông số cho mode '%s' (camera_id=%s): %s", key, cam_mode, camera_id, e)
+
+            # Cập nhật cache trigger và signal complete chỉ cho target_camera (hoặc tất cả nếu rỗng)
+            self._update_trigger_cache(target_camera=target_camera if target_camera else None)
+            self._set_mode_reg_process(target_camera=target_camera if target_camera else None)
+        finally:
+            if target_camera:
+                self._complete_mode_switch_step(target_camera, 'load_params')
+
+    def load_user_set_selector_from_mode(self, target_camera=None, switch_token: int = None) -> bool:
+        dispatched = False
         targets = [target_camera] if target_camera else list(self.processor.built_in_modes.keys())
         for camera in targets:
             values = self.processor.built_in_modes.get(camera)
@@ -1750,79 +1972,88 @@ class PLCHandler:
                 cam_mode = self.camera_modes.get(camera, self.default_mode)
             modes = values.get('modes', {}).get(cam_mode, {})
             if modes:
+                if switch_token is not None:
+                    self._enqueue_mode_step_token(camera, 'user_set', switch_token)
                 self.signals.set_user_index.emit(
                     values,
                     modes.get('index', {}),
                     cam_mode,
                     camera,
                 )
+                dispatched = True
+        return dispatched
 
     def _on_set_user_index(self, values, index, current_mode, camera):
         self._submit(self.executor, self.set_index_user, values, index, current_mode, camera)
 
     def set_index_user(self, values, index, current_mode, camera):
-        if not values:
-            self._warn("Cảnh báo", "Không có thông tin thiết bị Camera")
-            _log.error("[set_index_user] values is None/empty for mode=%s camera=%s", current_mode, camera)
-            return
-
-        device = values.get('device')
-        if not device:
-            self._warn("Cảnh báo", "Kiểm tra kết nối thiết bị Camera")
-            _log.error("[set_index_user] device is None for mode=%s camera=%s", current_mode, camera)
-            return
-
-        camera = camera.removeprefix('built-in-')
-
-        # Kiểm tra nhanh xem camera đã mở / đã kết nối phần cứng hay chưa
-        # (chế độ Manual / Offline thường chưa kết nối phần cứng camera hoặc PLC).
+        orig_cam_key = camera
         try:
-            is_open_flag = getattr(device, 'isOpen', None)
-            has_uninit_hik = hasattr(device, 'obj_cam_operation') and (
-                device.obj_cam_operation is None or isinstance(device.obj_cam_operation, int)
-            )
-            has_uninit_basler = hasattr(device, 'camera') and device.camera is None and is_open_flag is False
-            if is_open_flag is False or has_uninit_hik or has_uninit_basler:
-                _log.info(
-                    '[set_index_user] Bỏ qua set UserSet%s (Mode: %s) cho %s vì camera chưa mở hoặc chưa kết nối phần cứng',
-                    index, current_mode, camera,
-                )
+            if not values:
+                self._warn("Cảnh báo", "Không có thông tin thiết bị Camera")
+                _log.error("[set_index_user] values is None/empty for mode=%s camera=%s", current_mode, camera)
                 return
-        except Exception:
-            pass
 
-        try:
+            device = values.get('device')
+            if not device:
+                self._warn("Cảnh báo", "Kiểm tra kết nối thiết bị Camera")
+                _log.error("[set_index_user] device is None for mode=%s camera=%s", current_mode, camera)
+                return
+
+            camera = camera.removeprefix('built-in-')
+
+            # Kiểm tra nhanh xem camera đã mở / đã kết nối phần cứng hay chưa
+            # (chế độ Manual / Offline thường chưa kết nối phần cứng camera hoặc PLC).
             try:
-                if hasattr(device, 'stop_grabbing_array_class'):
-                    device.stop_grabbing_array_class()
-                elif hasattr(device, 'stop_grabbing_public_class'):
-                    device.stop_grabbing_public_class()
-                elif hasattr(device, 'stop_grabbing'):
-                    device.stop_grabbing()
-            except Exception as e:
-                _log.warning('[set_index_user] stop_grabbing bỏ qua trên %s (Mode: %s): %s', camera, current_mode, e)
+                is_open_flag = getattr(device, 'isOpen', None)
+                has_uninit_hik = hasattr(device, 'obj_cam_operation') and (
+                    device.obj_cam_operation is None or isinstance(device.obj_cam_operation, int)
+                )
+                has_uninit_basler = hasattr(device, 'camera') and device.camera is None and is_open_flag is False
+                if is_open_flag is False or has_uninit_hik or has_uninit_basler:
+                    self._log_and_toast(
+                        'info',
+                        '[set_index_user] Bỏ qua set UserSet%s (Mode: %s) cho %s vì camera chưa mở hoặc chưa kết nối phần cứng',
+                        index, current_mode, camera,
+                    )
+                    return
+            except Exception:
+                pass
 
             try:
-                if hasattr(device, 'set_user_selector_class'):
-                    device.set_user_selector_class(user_index=index)
-                elif hasattr(device, 'user_set_load_public_class'):
-                    device.user_set_load_public_class()
-            except Exception as e:
-                _log.warning('[set_index_user] set_user_selector bỏ qua trên %s (Mode: %s): %s', camera, current_mode, e)
+                try:
+                    if hasattr(device, 'stop_grabbing_array_class'):
+                        device.stop_grabbing_array_class()
+                    elif hasattr(device, 'stop_grabbing_public_class'):
+                        device.stop_grabbing_public_class()
+                    elif hasattr(device, 'stop_grabbing'):
+                        device.stop_grabbing()
+                except Exception as e:
+                    self._log_and_toast('warning', '[set_index_user] stop_grabbing bỏ qua trên %s (Mode: %s): %s', camera, current_mode, e)
 
-            try:
-                if hasattr(device, 'start_grabbing_array_class'):
-                    device.start_grabbing_array_class()
-                elif hasattr(device, 'start_grabbing_public_class'):
-                    device.start_grabbing_public_class()
-                elif hasattr(device, 'start_grabbing'):
-                    device.start_grabbing()
-            except Exception as e:
-                _log.warning('[set_index_user] start_grabbing bỏ qua trên %s (Mode: %s): %s', camera, current_mode, e)
+                try:
+                    if hasattr(device, 'set_user_selector_class'):
+                        device.set_user_selector_class(user_index=index)
+                    elif hasattr(device, 'user_set_load_public_class'):
+                        device.user_set_load_public_class()
+                except Exception as e:
+                    self._log_and_toast('warning', '[set_index_user] set_user_selector bỏ qua trên %s (Mode: %s): %s', camera, current_mode, e)
 
-            _log.info('UserSet%s from Mode: %s in %s loaded successfully', index, current_mode, camera)
-        except Exception as e:
-            _log.warning('[set_index_user] UserSet%s from Mode: %s in %s skipped/failed: %s', index, current_mode, camera, e)
+                try:
+                    if hasattr(device, 'start_grabbing_array_class'):
+                        device.start_grabbing_array_class()
+                    elif hasattr(device, 'start_grabbing_public_class'):
+                        device.start_grabbing_public_class()
+                    elif hasattr(device, 'start_grabbing'):
+                        device.start_grabbing()
+                except Exception as e:
+                    self._log_and_toast('warning', '[set_index_user] start_grabbing bỏ qua trên %s (Mode: %s): %s', camera, current_mode, e)
+
+                self._log_and_toast('info', 'UserSet%s from Mode: %s in %s loaded successfully', index, current_mode, camera)
+            except Exception as e:
+                self._log_and_toast('warning', '[set_index_user] UserSet%s from Mode: %s in %s skipped/failed: %s', index, current_mode, camera, e)
+        finally:
+            self._complete_mode_switch_step(orig_cam_key, 'user_set')
 
     # -----------------------------------------------------------------------
     # Main trigger loop
@@ -1848,15 +2079,47 @@ class PLCHandler:
         for item in triggers:
             key = item['key']
             try:
+                # Khống chế an toàn: chặn tuyệt đối Trigger nếu chưa từng có sự kiện PLC chuyển mode
+                # hoặc đang trong quá trình chuyển mode (kể cả khi thanh ghi Trigger đã ON sẵn từ trước).
+                allowed, block_reason = self._is_trigger_allowed_for_camera(key)
+                if not allowed:
+                    now_ts = time.monotonic()
+                    last_ts = self._last_trigger_block_log.get(key, 0.0)
+                    if (now_ts - last_ts) >= 2.0:
+                        cur_dbg = self._safe_read_plc(str(item['reg']))
+                        if cur_dbg is not None and str(cur_dbg).strip() != "":
+                            try:
+                                if int(cur_dbg) == item['on']:
+                                    self._last_trigger_block_log[key] = now_ts
+                                    self._log_and_toast(
+                                        'warning',
+                                        "[%s] ⛔ Chặn Trigger (%s=%s): %s — Bỏ qua toàn bộ xử lý phía sau!",
+                                        key, item['reg'], cur_dbg, block_reason
+                                    )
+                            except (ValueError, TypeError):
+                                pass
+                    continue
+
                 if not self._try_acquire_key(key):
                     _log.debug('Key %s đang xử lý, bỏ qua trigger', key)
-                    continue        
+                    continue
                 current_value = self._safe_read_plc(str(item['reg']))
                 if current_value is None or str(current_value).strip() == "":
                     self._release_key(key)
                     continue
 
                 if int(current_value) == item['on']:
+                    # Kiểm tra chốt lần 2 trước khi thực thi (phòng trường hợp mode vừa bắt đầu chuyển)
+                    allowed2, block_reason2 = self._is_trigger_allowed_for_camera(key)
+                    if not allowed2:
+                        self._log_and_toast(
+                            'warning',
+                            "[%s] ⛔ Chặn Trigger (%s=%s) tại bước xác nhận: %s",
+                            key, item['reg'], current_value, block_reason2
+                        )
+                        self._release_key(key)
+                        continue
+
                     self._get_reg_trigger_off(key,item)
                     self._off_camera_trigger(key)
                     
@@ -1889,7 +2152,7 @@ class PLCHandler:
                         )
                         activated += 1
                     else:
-                        _log.warning("[%s] No handler mapped for camera mode: %s", key, cam_mode)
+                        self._log_and_toast('warning', "[%s] No handler mapped for camera mode: %s", key, cam_mode)
                         self._release_key(key)
                 else:
                     self._release_key(key)
@@ -2111,7 +2374,7 @@ class PLCHandler:
         và cập nhật trạng thái luồng nền heartbeat sang status=False.
         """
         camera_name = str(key).replace('built-in-camera-', '').replace('built-in-', '').replace('camera-', '')
-        _log.error("[handle_camera_disconnect] ❌ Camera '%s' (key=%s) mất kết nối / chụp ảnh thất bại! Tiến hành OFF các tín hiệu PLC...", camera_name, key)
+        self._log_and_toast('error', "[handle_camera_disconnect] ❌ Camera '%s' (key=%s) mất kết nối / chụp ảnh thất bại! Tiến hành OFF các tín hiệu PLC...", camera_name, key)
 
         if not self.processor:
             return
@@ -2151,7 +2414,7 @@ class PLCHandler:
             cont_dict = getattr(self.processor, '_continuous_signals_dict', {})
             for k, cfg in cont_dict.items():
                 if (k == camera_name or k == key or str(k) in str(key)) and not cfg.get('status', True):
-                    _log.info("[_ensure_camera_connected_status] Camera '%s' đã kết nối và lấy ảnh lại thành công. Bật lại trạng thái ON.", camera_name)
+                    self._log_and_toast('info', "[_ensure_camera_connected_status] Camera '%s' đã kết nối và lấy ảnh lại thành công. Bật lại trạng thái ON.", camera_name)
                     target_k = k
                     plc_signals = cfg.get('signals', {})
                     break
@@ -2189,7 +2452,8 @@ class PLCHandler:
                 capture_cfg, signals, 'pre', ['gate', 'busy', 'ready'], key=key
             )
             if not pre_ok:
-                _log.error(
+                self._log_and_toast(
+                    'error',
                     "[take_image][%s] ❌ Ghi tín hiệu pha PRE thất bại: %s",
                     key, pre_failed
                 )
@@ -2199,14 +2463,14 @@ class PLCHandler:
             raw_image_rgb = grab_with_retry()
 
             if raw_image_rgb is None:
-                _log.warning('[%s] First grab failed — attempting camera soft reset...', key)
+                self._log_and_toast('warning', '[%s] First grab failed — attempting camera soft reset...', key)
                 try:
                     device.stop_grabbing_array_class()
                     time.sleep(0.1)
                     device.start_grabbing_array_class()
                     time.sleep(0.1)
                 except Exception as e:
-                    _log.error('[%s] Camera soft reset failed: %s', key, e)
+                    self._log_and_toast('error', '[%s] Camera soft reset failed: %s', key, e)
                 raw_image_rgb = grab_with_retry()
 
             if raw_image_rgb is None:
@@ -2219,7 +2483,8 @@ class PLCHandler:
                 capture_cfg, signals, 'post', ['gate', 'busy', 'ready'], key=key
             )
             if not post_ok:
-                _log.error(
+                self._log_and_toast(
+                    'error',
                     "[take_image][%s] ❌ Ghi tín hiệu pha POST thất bại: %s",
                     key, post_failed
                 )
@@ -2256,7 +2521,7 @@ class PLCHandler:
                 if current_count_pc == current_count_plc:
                     current_count = current_count_plc
                 else:
-                    _log.warning("[%s] PC count (%s) and PLC count (%s) mismatch!", key, current_count_pc, current_count_plc)
+                    self._log_and_toast('warning', "[%s] PC count (%s) and PLC count (%s) mismatch!", key, current_count_pc, current_count_plc)
                     current_count = current_count_plc
         
         return current_count
@@ -2281,7 +2546,7 @@ class PLCHandler:
 
         device = values.get('device')
         if not device:
-            _log.error('[%s] device is None at shot %s', key, current_count)
+            self._log_and_toast('error', '[%s] device is None at shot %s', key, current_count)
             self._warn("Cảnh báo", "Kiểm tra kết nối thiết bị Camera")
             return
 
@@ -2291,13 +2556,13 @@ class PLCHandler:
         pyuic         = values.get('pyuic', {}).get(key_model)
         
         if not model_loader:
-            _log.error('[%s] model_loader missing for key_model=%s', key, key_model)
+            self._log_and_toast('error', '[%s] model_loader missing for key_model=%s', key, key_model)
             return
         if not pyuic:
-            _log.error('[%s] pyuic missing for key_model=%s', key, key_model)
+            self._log_and_toast('error', '[%s] pyuic missing for key_model=%s', key, key_model)
             return
         if not automation_ui:
-            _log.error('[%s] automation_ui missing', key)
+            self._log_and_toast('error', '[%s] automation_ui missing', key)
             return
 
         # -------------------------------------------------------------------
@@ -2341,7 +2606,7 @@ class PLCHandler:
 
         model_processor = self.processor.dict_processors.get(key_model)
         if not model_processor or not model_processor.process_image_func:
-            _log.error('[%s] process_image_func is missing for key_model=%s. Check model loading (e.g., YoloFactory result_model).', key, key_model)
+            self._log_and_toast('error', '[%s] process_image_func is missing for key_model=%s. Check model loading (e.g., YoloFactory result_model).', key, key_model)
             return
 
         shot_complete = values.get('shot_complete', 0)
@@ -2485,10 +2750,10 @@ class PLCHandler:
                 save_in_sub
             )
         elapsed = (time.perf_counter() - start_time) * 1000
-        display_mode = self.get_display_mode()
-        display_img = raw_image if display_mode == "Hide Bounding Boxes" else result_img
+        hud_ctx = self._extract_hud_context(pyuic, result_img)
+        display_img = self._resolve_live_display_image(raw_image, result_img, hud_ctx)
         self.signals.update_display.emit(
-            [(key_model, pyuic, display_img, flag, list_register, logo_text, raw_image, result_img)],
+            [(key_model, pyuic, display_img, flag, list_register, logo_text, raw_image, result_img, hud_ctx)],
             f"⏱️: {elapsed:.2f} ms",
         )
 
@@ -2623,10 +2888,10 @@ class PLCHandler:
                 save_in_sub
             )
         
-        display_mode = self.get_display_mode()
-        display_img = raw_image if display_mode == "Hide Bounding Boxes" else result_img
+        hud_ctx = self._extract_hud_context(pyuic, result_img)
+        display_img = self._resolve_live_display_image(raw_image, result_img, hud_ctx)
         self.signals.update_display.emit(
-            [(key_model, pyuic, display_img, flag, list_register, logo_text, raw_image, result_img)],
+            [(key_model, pyuic, display_img, flag, list_register, logo_text, raw_image, result_img, hud_ctx)],
             f"⏱️: {elapsed:.2f} ms",
         )
         time_end = time.perf_counter()
@@ -2731,10 +2996,10 @@ class PLCHandler:
         elapsed       = (time.perf_counter() - start_time) * 1000
         if automation_ui and hasattr(automation_ui, 'radioButton_reset') and automation_ui.radioButton_reset.isChecked():
             self._reset_counter(key)
-        display_mode = self.get_display_mode()
-        display_img = raw_image_rgb if display_mode == "Hide Bounding Boxes" else result_img
+        hud_ctx = self._extract_hud_context(pyuic, result_img)
+        display_img = self._resolve_live_display_image(raw_image_rgb, result_img, hud_ctx)
         self.signals.update_display.emit(
-            [(key_model, pyuic, display_img, flag, list_register, "Mirror (Use Mirror Model)", raw_image_rgb, result_img)],
+            [(key_model, pyuic, display_img, flag, list_register, "Mirror (Use Mirror Model)", raw_image_rgb, result_img, hud_ctx)],
             f"⏱️: {elapsed:.2f} ms",
         )
 
@@ -3013,10 +3278,10 @@ class PLCHandler:
 
 
                     elapsed = (time.perf_counter() - start_time) * 1000
-                    display_mode = self.get_display_mode()
-                    display_img = raw_image if display_mode == "Hide Bounding Boxes" else result_img
+                    hud_ctx = self._extract_hud_context(pyuic, result_img)
+                    display_img = self._resolve_live_display_image(raw_image, result_img, hud_ctx)
                     self.signals.update_display.emit(
-                        [(key_model, pyuic, display_img, flag, list_register, logo_text or "Logging (Model Representation Mapping)", raw_image, result_img)],
+                        [(key_model, pyuic, display_img, flag, list_register, logo_text or "Logging (Model Representation Mapping)", raw_image, result_img, hud_ctx)],
                         f"⏱️: {elapsed:.2f} ms",
                     )
 
@@ -3044,6 +3309,70 @@ class PLCHandler:
             _log.warning("[get_display_mode] Error reading display mode: %s", e)
         return "Show Bounding Boxes"
 
+    def get_hud_mode(self) -> str:
+        """Lấy chế độ hiển thị HUD live (Show HUD / Show HUD (ONLY NG) / Hide HUD)."""
+        try:
+            if hasattr(self, 'processor') and self.processor:
+                if hasattr(self.processor, 'hud_mode') and self.processor.hud_mode:
+                    return str(self.processor.hud_mode).strip()
+                if hasattr(self.processor, 'ui_mother') and self.processor.ui_mother:
+                    cb = getattr(self.processor.ui_mother, 'comboBox_display_HUD', None)
+                    if cb is not None:
+                        txt = cb.currentText().strip()
+                        if txt:
+                            return txt
+        except Exception as e:
+            _log.warning("[get_hud_mode] Error reading HUD mode: %s", e)
+        return "Show HUD"
+
+    def _extract_hud_context(self, pyuic, result_img):
+        """Trích xuất ngữ cảnh HUD khớp chính xác với result_img vừa chạy (tránh lệch frame đa luồng)."""
+        if pyuic is None or result_img is None:
+            return None
+        ctx = getattr(pyuic, '_last_hud_context', None)
+        if (
+            isinstance(ctx, dict)
+            and ctx.get('result_id') == id(result_img)
+            and ctx.get('no_hud_img') is not None
+        ):
+            return ctx
+        return None
+
+    def _resolve_live_display_image(self, raw_image, result_img, hud_ctx=None):
+        """
+        Chọn ảnh hiển thị LIVE theo comboBox_display_mode và comboBox_display_HUD.
+        Lưu ý: Hàm này CHỈ áp dụng cho màn hình hiển thị live; ảnh lưu QA/QC (Detected)
+        luôn dùng `result_img` đầy đủ HUD + kết quả đo OK/NG.
+        """
+        display_mode = self.get_display_mode()
+        if display_mode == "Hide Bounding Boxes" and raw_image is not None:
+            return raw_image
+
+        from module_3.hud_renderer import (
+            HUD_MODE_HIDE,
+            HUD_MODE_NG_ONLY,
+            normalize_hud_mode,
+            render_compact_inspection_hud,
+        )
+        hud_mode = normalize_hud_mode(self.get_hud_mode())
+        if isinstance(hud_ctx, dict) and hud_ctx.get('no_hud_img') is not None:
+            if hud_mode == HUD_MODE_HIDE:
+                return hud_ctx['no_hud_img']
+            if hud_mode == HUD_MODE_NG_ONLY:
+                try:
+                    return render_compact_inspection_hud(
+                        hud_ctx['no_hud_img'],
+                        hud_ctx.get('draw_list') or [],
+                        hud_ctx.get('fail_labels'),
+                        title_text=hud_ctx.get('title_text') or "INSPECTION HUD",
+                        hud_mode=HUD_MODE_NG_ONLY,
+                        max_height_ratio=0.38,
+                        copy_image=True,
+                    )
+                except Exception as e:
+                    _log.warning("[_resolve_live_display_image] ONLY NG HUD render fallback: %s", e)
+        return result_img if result_img is not None else raw_image
+
     def clear_ui_caches(self):
         """Xóa cache kích thước label và pixmap khi thay đổi layout mode."""
         self._label_sizes.clear()
@@ -3051,21 +3380,18 @@ class PLCHandler:
             self._pixmap_cache.clear()
 
     def re_render_latest_ui(self):
-        """Hiển thị lại ảnh kết quả gần nhất khớp với kích thước layout mới hoặc khi đổi display mode."""
+        """Hiển thị lại ảnh kết quả gần nhất khớp với layout mode, display mode hoặc HUD mode mới."""
         if not getattr(self, '_last_results_map', None):
             return
         for key_model, val in list(self._last_results_map.items()):
             if isinstance(val, dict):
-                display_mode = self.get_display_mode()
                 raw_img = val.get('raw_image')
                 res_img = val.get('result_img')
-                if display_mode == "Hide Bounding Boxes" and raw_img is not None:
-                    cur_img = raw_img
-                else:
-                    cur_img = res_img if res_img is not None else raw_img
+                hud_ctx = val.get('hud_ctx')
+                cur_img = self._resolve_live_display_image(raw_img, res_img, hud_ctx)
                 if cur_img is None:
                     continue
-                item = (val['key_model'], val['pyuic'], cur_img, val['flag'], val['list_register'], val.get('logo_text', ''), raw_img, res_img)
+                item = (val['key_model'], val['pyuic'], cur_img, val['flag'], val['list_register'], val.get('logo_text', ''), raw_img, res_img, hud_ctx)
                 self.update_ui_slot([item], val['time_str'])
             elif isinstance(val, (tuple, list)) and len(val) == 2:
                 item, time_str = val
@@ -3076,7 +3402,10 @@ class PLCHandler:
             self._last_results_map = {}
         for item in results:
             try:
-                if len(item) >= 8:
+                hud_ctx = None
+                if len(item) >= 9:
+                    key_model, _pyuic5, display_img, flag, list_register, logo_text, raw_image, base_result_img, hud_ctx = item[:9]
+                elif len(item) == 8:
                     key_model, _pyuic5, display_img, flag, list_register, logo_text, raw_image, base_result_img = item[:8]
                 elif len(item) == 7:
                     key_model, _pyuic5, display_img, flag, list_register, logo_text, raw_image = item[:7]
@@ -3131,6 +3460,7 @@ class PLCHandler:
                     'pyuic': _pyuic5,
                     'raw_image': raw_image,
                     'result_img': base_result_img if base_result_img is not None else display_img,
+                    'hud_ctx': hud_ctx,
                     'flag': flag,
                     'list_register': list_register,
                     'logo_text': logo_text,
@@ -3602,12 +3932,24 @@ class CameraTabManager:
             'ldt': ui_child.label_display_time
         }
         
+    def _get_ui_hud_mode(self) -> str:
+        """Lấy giá trị chế độ HUD hiện tại từ ui_mother.comboBox_display_HUD."""
+        if hasattr(self, 'ui_mother') and hasattr(self.ui_mother, 'comboBox_display_HUD'):
+            txt = self.ui_mother.comboBox_display_HUD.currentText().strip()
+            if txt:
+                return txt
+        return str(getattr(self, 'hud_mode', 'Show HUD') or 'Show HUD').strip()
+
     def change_layout_mode(self):
         if not hasattr(self, 'ui_mother'): return
         display_mode = self.ui_mother.comboBox_display_mode.currentText()
         layout_mode = self.ui_mother.comboBox_layout_mode_by.currentText()
         show_layout = self.ui_mother.comboBox_show_ui.currentText()
-        self.processor.save_display_mode(self.db_manager.cursor, self.db_manager.connect_db, self.item_code_id, display_mode, layout_mode,show_layout)
+        hud_mode = self._get_ui_hud_mode()
+        self.processor.save_display_mode(
+            self.db_manager.cursor, self.db_manager.connect_db,
+            self.item_code_id, display_mode, layout_mode, show_layout, hud_mode=hud_mode
+        )
         keys = list(self.dict_child.keys())
         if not keys: return
         
@@ -3730,6 +4072,7 @@ class CameraTabManager:
             return
         display_mode = self.ui_mother.comboBox_display_mode.currentText()
         layout_mode = self.ui_mother.comboBox_layout_mode_by.currentText()
+        hud_mode = self._get_ui_hud_mode()
         try:
             if hasattr(self, 'processor') and hasattr(self.processor, 'save_display_mode'):
                 self.processor.save_display_mode(
@@ -3738,7 +4081,8 @@ class CameraTabManager:
                     self.item_code_id,
                     display_mode,
                     layout_mode,
-                    str(show_mode).strip()
+                    str(show_mode).strip(),
+                    hud_mode=hud_mode,
                 )
         except Exception as e:
             _log.warning("Could not save show_ui_mode to database: %s", e)
@@ -3783,6 +4127,7 @@ class CameraTabManager:
         self.display_mode = display_mode
         layout_mode = self.ui_mother.comboBox_layout_mode_by.currentText()
         show_layout = self.ui_mother.comboBox_show_ui.currentText()
+        hud_mode = self._get_ui_hud_mode()
         try:
             if hasattr(self, 'processor') and hasattr(self.processor, 'save_display_mode'):
                 self.processor.save_display_mode(
@@ -3791,10 +4136,37 @@ class CameraTabManager:
                     self.item_code_id,
                     display_mode,
                     layout_mode,
-                    show_layout
+                    show_layout,
+                    hud_mode=hud_mode,
                 )
         except Exception as e:
             _log.warning("Could not save display_mode to database: %s", e)
+
+        if hasattr(self, 'plc_handler') and self.plc_handler:
+            self.plc_handler.re_render_latest_ui()
+
+    def on_hud_mode_activated(self):
+        """Xử lý khi người dùng chọn Show HUD / Show HUD (ONLY NG) / Hide HUD trên giao diện chính."""
+        if not hasattr(self, 'ui_mother'):
+            return
+        hud_mode = self._get_ui_hud_mode()
+        self.hud_mode = hud_mode
+        display_mode = self.ui_mother.comboBox_display_mode.currentText().strip()
+        layout_mode = self.ui_mother.comboBox_layout_mode_by.currentText()
+        show_layout = self.ui_mother.comboBox_show_ui.currentText()
+        try:
+            if hasattr(self, 'processor') and hasattr(self.processor, 'save_display_mode'):
+                self.processor.save_display_mode(
+                    self.db_manager.cursor,
+                    self.db_manager.connect_db,
+                    self.item_code_id,
+                    display_mode,
+                    layout_mode,
+                    show_layout,
+                    hud_mode=hud_mode,
+                )
+        except Exception as e:
+            _log.warning("Could not save hud_mode to database: %s", e)
 
         if hasattr(self, 'plc_handler') and self.plc_handler:
             self.plc_handler.re_render_latest_ui()
@@ -3822,12 +4194,30 @@ class CameraTabManager:
             self.shortcut_esc.activated.connect(self.exit_fullscreen_on_esc)
 
             show_ui_default = "Maximize"
+            self.hud_mode = "Show HUD"
             try:
-                self.db_manager.cursor.execute(
-                    f"SELECT display_mode, layout_mode, show_layout FROM `{self.db_manager.db}`.mode_display WHERE item_code_id = %s",
-                    (item_code_id,)
-                )
-                result_cursor = self.db_manager.cursor.fetchone()
+                from module_3.task_calculator_db import _db_lock
+                with _db_lock:
+                    try:
+                        self.db_manager.cursor.execute(
+                            f"SHOW COLUMNS FROM `{self.db_manager.db}`.mode_display LIKE 'hud_mode'"
+                        )
+                        if not self.db_manager.cursor.fetchone():
+                            self.db_manager.cursor.execute(
+                                f"ALTER TABLE `{self.db_manager.db}`.mode_display "
+                                "ADD COLUMN hud_mode VARCHAR(255) NOT NULL DEFAULT 'Show HUD' AFTER show_layout"
+                            )
+                            conn_obj = getattr(self.db_manager.connect_db, 'connection', self.db_manager.connect_db)
+                            if conn_obj is not None and hasattr(conn_obj, 'commit'):
+                                conn_obj.commit()
+                    except Exception as mig_err:
+                        _log.debug("mode_display hud_mode auto-migration notice: %s", mig_err)
+
+                    self.db_manager.cursor.execute(
+                        f"SELECT display_mode, layout_mode, show_layout, hud_mode FROM `{self.db_manager.db}`.mode_display WHERE item_code_id = %s",
+                        (item_code_id,)
+                    )
+                    result_cursor = self.db_manager.cursor.fetchone()
                 if result_cursor:
                     if result_cursor[0]:
                         self.display_mode = str(result_cursor[0]).strip()
@@ -3837,11 +4227,20 @@ class CameraTabManager:
                     if result_cursor[2]:
                         show_ui_default = str(result_cursor[2]).strip()
                         self.ui_mother.comboBox_show_ui.setCurrentText(show_ui_default)
+                    if len(result_cursor) > 3 and result_cursor[3]:
+                        from module_3.hud_renderer import normalize_hud_mode
+                        self.hud_mode = normalize_hud_mode(result_cursor[3])
+                    if hasattr(self.ui_mother, 'comboBox_display_HUD'):
+                        self.ui_mother.comboBox_display_HUD.setCurrentText(self.hud_mode)
                 else:
                     self.ui_mother.comboBox_show_ui.setCurrentText(show_ui_default)
+                    if hasattr(self.ui_mother, 'comboBox_display_HUD'):
+                        self.ui_mother.comboBox_display_HUD.setCurrentText(self.hud_mode)
             except Exception as e:
                 _log.warning("Could not read mode_display: %s", e)
                 self.ui_mother.comboBox_show_ui.setCurrentText(show_ui_default)
+                if hasattr(self.ui_mother, 'comboBox_display_HUD'):
+                    self.ui_mother.comboBox_display_HUD.setCurrentText(self.hud_mode)
 
             # Áp dụng trạng thái hiển thị ban đầu từ cấu hình đã lưu
             self.apply_window_state(show_ui_default)
@@ -3863,6 +4262,13 @@ class CameraTabManager:
             except (TypeError, RuntimeError):
                 pass
             self.ui_mother.comboBox_display_mode.currentIndexChanged.connect(self.on_display_mode_activated)
+
+            if hasattr(self.ui_mother, 'comboBox_display_HUD'):
+                try:
+                    self.ui_mother.comboBox_display_HUD.currentIndexChanged.disconnect(self.on_hud_mode_activated)
+                except (TypeError, RuntimeError):
+                    pass
+                self.ui_mother.comboBox_display_HUD.currentIndexChanged.connect(self.on_hud_mode_activated)
 
         self.item_code_id = item_code_id
         layout_mode = self.ui_mother.comboBox_layout_mode_by.currentText()

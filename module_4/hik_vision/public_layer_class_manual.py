@@ -3,14 +3,20 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from PyQt5.QtCore import QObject, pyqtSignal, pyqtSlot, QThread, QMetaObject, Qt, Q_ARG
 from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import QMessageBox
-from core.CamOperation_class import *
+# [BACKUP - MÃ CŨ]
+# from core.CamOperation_class import *
+# [MÃ MỚI - HỢP NHẤT AUTO + MANUAL]
+from core.CamOperation_class_all_new import *
 from core.MvCameraControl_class import *
 from core.MvErrorDefine_const import *
 from core.CameraParams_header import *
 import queue
 import ctypes
 from PyQt5 import QtCore, QtGui, QtWidgets, QtMultimedia
-from core.core_plus_manual import Initial_Device
+# [BACKUP - MÃ CŨ]
+# from core.core_plus_manual import Initial_Device
+# [MÃ MỚI - HỢP NHẤT AUTO + MANUAL]
+from core.core_plus_auto_all_new import Initial_Device
 
 # 获取选取设备信息的索引，通过[]之间的字符去解析
 def TxtWrapBy(start_str, end, all):

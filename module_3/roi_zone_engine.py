@@ -80,6 +80,87 @@ def _is_bbox_matching_zone(
 _VALID_COUNT_OPERATORS = ('!=', '==', '>', '<', '>=', '<=')
 
 
+def _evaluate_numeric_condition(val: float, operator: str, target: float) -> bool:
+    """So sánh giá trị số thực/nguyên với ngưỡng theo 6 toán tử (>, >=, <, <=, ==, !=)."""
+    op = str(operator or '>').strip()
+    if op == '=':
+        op = '=='
+    if op == '>':
+        return val > target
+    if op == '>=':
+        return val >= target
+    if op == '<':
+        return val < target
+    if op == '<=':
+        return val <= target
+    if op == '==':
+        return abs(val - target) <= 1e-6
+    if op == '!=':
+        return abs(val - target) > 1e-6
+    return val > target
+
+
+def _fmt_size_num(v: float) -> str:
+    """Định dạng số kích thước pixel gọn gàng (bỏ .0 nếu là số nguyên)."""
+    try:
+        fv = float(v)
+        return str(int(round(fv))) if abs(fv - round(fv)) <= 1e-6 else f"{fv:.1f}"
+    except (ValueError, TypeError):
+        return "0"
+
+
+def _is_zone_size_filter_active(zone: Dict[str, Any]) -> bool:
+    """Kiểm tra vùng INSPECTION có bật kiểm tra kích thước Width/Height hay không."""
+    if not bool(zone.get('size_filter_enabled', False)):
+        return False
+    return bool(zone.get('width_enabled', True)) or bool(zone.get('height_enabled', True))
+
+
+def _evaluate_box_size_condition(box_w: float, box_h: float, zone: Dict[str, Any]) -> Tuple[bool, str]:
+    """
+    Đánh giá điều kiện kích thước (Width / Height theo pixel) của một bounding box trong vùng INSPECTION.
+    Hỗ trợ bật/tắt độc lập Width, Height, chọn riêng toán tử (>, >=, <, <=, ==, !=) và kết hợp AND / OR.
+    Trả về: (is_matched: bool, rule_desc: str)
+    """
+    w_en = bool(zone.get('width_enabled', True))
+    h_en = bool(zone.get('height_enabled', True))
+    w_op = str(zone.get('width_op') or '>').strip()
+    h_op = str(zone.get('height_op') or '>').strip()
+    if w_op == '=':
+        w_op = '=='
+    if h_op == '=':
+        h_op = '=='
+    if w_op not in _VALID_COUNT_OPERATORS:
+        w_op = '>'
+    if h_op not in _VALID_COUNT_OPERATORS:
+        h_op = '>'
+    try:
+        w_val = float(zone.get('width_val', 0) or 0)
+    except (ValueError, TypeError):
+        w_val = 0.0
+    try:
+        h_val = float(zone.get('height_val', 0) or 0)
+    except (ValueError, TypeError):
+        h_val = 0.0
+    logic = str(zone.get('size_logic') or 'AND').strip().upper()
+    if logic not in ('AND', 'OR'):
+        logic = 'AND'
+
+    if w_en and h_en:
+        w_hit = _evaluate_numeric_condition(box_w, w_op, w_val)
+        h_hit = _evaluate_numeric_condition(box_h, h_op, h_val)
+        matched = (w_hit and h_hit) if logic == 'AND' else (w_hit or h_hit)
+        desc = f"W{w_op}{_fmt_size_num(w_val)} {logic} H{h_op}{_fmt_size_num(h_val)}"
+        return matched, desc
+    if w_en:
+        matched = _evaluate_numeric_condition(box_w, w_op, w_val)
+        return matched, f"W{w_op}{_fmt_size_num(w_val)}"
+    if h_en:
+        matched = _evaluate_numeric_condition(box_h, h_op, h_val)
+        return matched, f"H{h_op}{_fmt_size_num(h_val)}"
+    return True, ""
+
+
 def _evaluate_count_condition(count: int, operator: str, target_count: int) -> bool:
     """
     Đánh giá biểu thức so sánh số lượng trong vùng PRESENCE.
@@ -109,10 +190,11 @@ def _evaluate_count_condition(count: int, operator: str, target_count: int) -> b
 
 def is_label_managed_by_roi_presence(label: str, tasks_for_model: List[Dict[str, Any]]) -> bool:
     """
-    Kiểm tra xem một nhãn cụ thể có đang được quản lý số lượng OK/NG bởi vùng ROI PRESENCE hay không.
-    Khi vùng PRESENCE cấu hình quy tắc đếm riêng (ví dụ: nhãn NG 'bui_chi' > 2 mới NG, 1 vẫn OK;
-    hoặc nhãn OK 'lo_xo_ok' != 2 là NG), bảng Parameters toàn ảnh sẽ nhường quyền phán định
-    số lượng nhãn này cho ROI PRESENCE để tránh xung đột kết quả.
+    Kiểm tra xem một nhãn cụ thể có đang được quản lý phán định OK/NG riêng bởi vùng ROI
+    (PRESENCE có toán tử đếm, hoặc INSPECTION có bật điều kiện kích thước Width/Height) hay không.
+    Khi thỏa điều kiện này, bảng Parameters toàn ảnh sẽ nhường quyền phán định OK/NG nhãn đó
+    cho ROI Zone để tránh xung đột (VD: nhãn NG 'bui_chi' kích thước nhỏ đạt OK trong ROI A
+    sẽ không bị bảng Parameters báo NG oan).
     """
     lbl_lower = str(label or '').strip().lower()
     if not lbl_lower or not tasks_for_model:
@@ -127,19 +209,21 @@ def is_label_managed_by_roi_presence(label: str, tasks_for_model: List[Dict[str,
         for z in (r_rule.get('zones') or []):
             if not bool(z.get('rule_enabled', True)):
                 continue
-            if str(z.get('zone_type') or '').upper() != 'PRESENCE':
-                continue
+            z_type = str(z.get('zone_type') or '').upper()
             tgt = str(z.get('target_label') or 'ALL').strip().lower()
             if tgt in ('all', '', 'tất cả'):
                 continue
             if tgt != lbl_lower:
                 continue
-            # Áp dụng khi vùng có cấu hình toán tử / vai trò đối tượng rõ ràng (hoặc vai trò NG_LABEL)
-            if (
-                'count_operator' in z
-                or 'target_role' in z
-                or str(z.get('target_role') or '').upper() == 'NG_LABEL'
-            ):
+            if z_type == 'PRESENCE':
+                # Áp dụng khi vùng có cấu hình toán tử / vai trò đối tượng rõ ràng (hoặc vai trò NG_LABEL)
+                if (
+                    'count_operator' in z
+                    or 'target_role' in z
+                    or str(z.get('target_role') or '').upper() == 'NG_LABEL'
+                ):
+                    return True
+            elif z_type == 'INSPECTION' and _is_zone_size_filter_active(z):
                 return True
     return False
 
@@ -600,6 +684,8 @@ def evaluate_roi_zone_tasks(
                 'by2': by2,
                 'cx': cx,
                 'cy': cy,
+                'box_w': abs(xmax - xmin),
+                'box_h': abs(ymax - ymin),
                 'is_excluded': False
             })
 
@@ -698,18 +784,38 @@ def evaluate_roi_zone_tasks(
                         'is_violated': is_viol_u
                     })
                 elif rule_enabled and z_type == 'INSPECTION' and cond_true_res == 'OK':
-                    violation_msg = f"{z_name}: Anchor '{anchor_lbl_hud}' not found (required OK)"
-                    task_violations.append(violation_msg)
-                    zone_statuses.append({
-                        'zone_name': z_name,
-                        'zone_type': z_type,
-                        'rule_enabled': rule_enabled,
-                        'condition_true_result': cond_true_res,
-                        'rect': [0, 0, 0, 0],
-                        'target_label': str(z.get('target_label') or 'ALL'),
-                        'detected_count': 0,
-                        'is_violated': True
-                    })
+                    target_role_u = str(z.get('target_role') or 'OK_LABEL').strip().upper()
+                    size_on_u = _is_zone_size_filter_active(z)
+                    if size_on_u and target_role_u == 'NG_LABEL':
+                        # Nhãn lỗi (LABEL NG) có lọc kích thước: không tìm thấy anchor => không có lỗi trong vùng => OK
+                        zone_statuses.append({
+                            'zone_name': z_name,
+                            'zone_type': z_type,
+                            'rule_enabled': rule_enabled,
+                            'condition_true_result': cond_true_res,
+                            'target_role': target_role_u,
+                            'size_filter_enabled': True,
+                            'measured_sizes': '',
+                            'rect': [0, 0, 0, 0],
+                            'target_label': str(z.get('target_label') or 'ALL'),
+                            'detected_count': 0,
+                            'is_violated': False
+                        })
+                    else:
+                        violation_msg = f"{z_name}: Anchor '{anchor_lbl_hud}' not found (required OK)"
+                        task_violations.append(violation_msg)
+                        zone_statuses.append({
+                            'zone_name': z_name,
+                            'zone_type': z_type,
+                            'rule_enabled': rule_enabled,
+                            'condition_true_result': cond_true_res,
+                            'target_role': target_role_u,
+                            'size_filter_enabled': size_on_u,
+                            'rect': [0, 0, 0, 0],
+                            'target_label': str(z.get('target_label') or 'ALL'),
+                            'detected_count': 0,
+                            'is_violated': True
+                        })
                 else:
                     # Với HIGHLIGHT / INSPECTION(NG) / EXCLUSION: Không có anchor -> Không kích hoạt vùng ảo / không báo NG
                     zone_statuses.append({
@@ -754,12 +860,88 @@ def evaluate_roi_zone_tasks(
 
             is_zone_violated = False
             violation_msg = ""
+            size_filter_active = (z_type == 'INSPECTION') and _is_zone_size_filter_active(z)
+            size_rule_desc = ""
+            measured_sizes_summary = ""
             follow_desc = f" (Follow:{anchor_lbl_hud})" if is_follow and anchor_lbl_hud else ""
             pos_desc = f" [{pos_mode}]" if (z_type == 'INSPECTION' and pos_mode != 'CENTER') else ""
 
             if not rule_enabled:
                 # Chế độ chỉ Highlight vùng quan tâm: KHÔNG phán định OK/NG
                 is_zone_violated = False
+            elif z_type == 'INSPECTION' and size_filter_active:
+                # Chế độ INSPECTION có điều kiện kích thước (Width / Height) độc lập theo vùng:
+                # Nguyên tắc NG LUÔN WIN: trong cùng vùng ROI, chỉ cần 1 đối tượng vi phạm => NG;
+                # tất cả đối tượng trong vùng đều đạt mới OK.
+                _, size_rule_desc = _evaluate_box_size_condition(0.0, 0.0, z)
+                violating_dets = []
+                passing_dets = []
+                for dinfo in inside_dets:
+                    sz_hit, _ = _evaluate_box_size_condition(dinfo['box_w'], dinfo['box_h'], z)
+                    is_det_ng = sz_hit if cond_true_res == 'NG' else (not sz_hit)
+                    if is_det_ng:
+                        violating_dets.append(dinfo)
+                    else:
+                        passing_dets.append(dinfo)
+
+                if inside_dets:
+                    measured_sizes_summary = ", ".join(
+                        f"{int(round(d['box_w']))}x{int(round(d['box_h']))}px"
+                        for d in inside_dets[:4]
+                    )
+                    if len(inside_dets) > 4:
+                        measured_sizes_summary += f" (+{len(inside_dets) - 4})"
+
+                if cond_true_res == 'OK':
+                    # Thỏa kích thước => OK, ngược lại => NG.
+                    # Khi KHÔNG có đối tượng nào trong vùng ROI:
+                    # - LABEL NG (VD: bui_chi): không xuất hiện nhãn lỗi => OK (sản phẩm sạch).
+                    # - LABEL OK (VD: mh_a, lo_xo_ok): không xuất hiện linh kiện => NG (thiếu đối tượng).
+                    if not inside_dets:
+                        if target_role == 'NG_LABEL':
+                            is_zone_violated = False
+                        else:
+                            is_zone_violated = True
+                            violation_msg = (
+                                f"{z_name}{pos_desc}{follow_desc}: Missing '{target_lbl_hud}' "
+                                f"({size_rule_desc} -> OK)"
+                            )
+                    elif violating_dets:
+                        is_zone_violated = True
+                        v_sizes = ", ".join(
+                            f"{_to_ascii_hud(d['name'])} {int(round(d['box_w']))}x{int(round(d['box_h']))}px"
+                            for d in violating_dets[:3]
+                        )
+                        if len(violating_dets) > 3:
+                            v_sizes += f" (+{len(violating_dets) - 3})"
+                        violation_msg = (
+                            f"{z_name}{pos_desc}{follow_desc}: {v_sizes} failed "
+                            f"({size_rule_desc} -> OK)"
+                        )
+                        for dinfo in violating_dets:
+                            dinfo['raw']['is_roi_violation'] = True
+                            orig = dinfo['raw'].get('_orig_candidate')
+                            if isinstance(orig, dict):
+                                orig['color'] = (171, 33, 56)
+                else:
+                    # Mặc định (NG): Có bất kỳ đối tượng nào thỏa điều kiện kích thước => NG; không có => OK
+                    if violating_dets:
+                        is_zone_violated = True
+                        v_sizes = ", ".join(
+                            f"{_to_ascii_hud(d['name'])} {int(round(d['box_w']))}x{int(round(d['box_h']))}px"
+                            for d in violating_dets[:3]
+                        )
+                        if len(violating_dets) > 3:
+                            v_sizes += f" (+{len(violating_dets) - 3})"
+                        violation_msg = (
+                            f"{z_name}{pos_desc}{follow_desc}: {v_sizes} matched "
+                            f"({size_rule_desc} -> NG)"
+                        )
+                        for dinfo in violating_dets:
+                            dinfo['raw']['is_roi_violation'] = True
+                            orig = dinfo['raw'].get('_orig_candidate')
+                            if isinstance(orig, dict):
+                                orig['color'] = (171, 33, 56)
             elif z_type == 'INSPECTION':
                 # Điều kiện: có đối tượng chỉ định nằm trong vùng ROI (theo pos_mode)
                 cond_hit = (len(inside_dets) > 0)
@@ -809,6 +991,9 @@ def evaluate_roi_zone_tasks(
                 'rule_enabled': rule_enabled,
                 'condition_true_result': cond_true_res,
                 'position_mode': pos_mode,
+                'size_filter_enabled': size_filter_active,
+                'size_rule_desc': size_rule_desc,
+                'measured_sizes': measured_sizes_summary,
                 'target_count': target_count,
                 'count_operator': count_op,
                 'target_role': target_role,
@@ -846,7 +1031,11 @@ def evaluate_roi_zone_tasks(
                     color = (255, 0, 0) if is_zone_violated else (0, 200, 0)  # Đỏ nếu vi phạm / Xanh lá nếu đạt (RGB)
                     pos_tag = f"|{pos_mode}" if pos_mode != 'CENTER' else ""
                     j_tag = "|OK" if cond_true_res == 'OK' else ""
-                    tag_str = f"[INSPECT{pos_tag}{j_tag}{follow_tag}] {z_name} ({len(inside_dets)})"
+                    if size_filter_active and size_rule_desc:
+                        role_tag_sz = "NG" if target_role == 'NG_LABEL' else "OK"
+                        tag_str = f"[INSPECT|{role_tag_sz}{pos_tag}{follow_tag}] {z_name} ({size_rule_desc}=>{cond_true_res} | n={len(inside_dets)})"
+                    else:
+                        tag_str = f"[INSPECT{pos_tag}{j_tag}{follow_tag}] {z_name} ({len(inside_dets)})"
 
                 tag_str = _to_ascii_hud(tag_str)
 
@@ -909,13 +1098,21 @@ def evaluate_roi_zone_tasks(
         if not task_pass:
             desc_text = f"[{safe_task_name}] " + "; ".join(task_violations)
         else:
-            inspect_count = sum(1 for z in zone_statuses if z['zone_type'] == 'INSPECTION')
+            inspect_zones_ok = [z for z in zone_statuses if z['zone_type'] == 'INSPECTION']
+            inspect_size_ok = [z for z in inspect_zones_ok if z.get('size_filter_enabled')]
+            inspect_plain_count = len(inspect_zones_ok) - len(inspect_size_ok)
             presence_zones_ok = [z for z in zone_statuses if z['zone_type'] == 'PRESENCE']
             mask_count = sum(1 for z in zone_statuses if z['zone_type'] == 'EXCLUSION')
             highlight_count = sum(1 for z in zone_statuses if z['zone_type'] == 'HIGHLIGHT')
             parts = []
-            if inspect_count:
-                parts.append(f"{inspect_count} inspect")
+            if inspect_size_ok:
+                sz_details = ", ".join(
+                    f"{z['zone_name']}:{z.get('measured_sizes') or '0'}"
+                    for z in inspect_size_ok
+                )
+                parts.append(f"size({sz_details})")
+            if inspect_plain_count:
+                parts.append(f"{inspect_plain_count} inspect")
             if presence_zones_ok:
                 p_details = ", ".join(
                     f"{z['zone_name']}={z['detected_count']}"
