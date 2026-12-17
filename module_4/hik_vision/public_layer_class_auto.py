@@ -7,7 +7,7 @@ from core.CameraParams_header import *
 # [BACKUP - MÃ CŨ]
 # from core.core_plus_auto import Initial_Device_Auto
 # from core.CamOperation_class import *
-# [MÃ MỚI - HỢP NHẤT AUTO + MANUAL]
+# [MÃ MỚI - ĐANG SỬ DỤNG (HỢP NHẤT AUTO + MANUAL)]
 from core.core_plus_auto_all_new import Initial_Device_Auto
 from core.CamOperation_class_all_new import *
 import ctypes

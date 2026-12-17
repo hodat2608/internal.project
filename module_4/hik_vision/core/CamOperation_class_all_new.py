@@ -8,17 +8,20 @@ Driver Camera Hikvision MVS hợp nhất (All-in-One) dùng chung cho cả:
 
 Tổng hợp đầy đủ toàn bộ cải tiến & bản vá lỗi đã kiểm chứng:
   1. Tối ưu truyền tải GigE (GevSCPSPacketSize) & USB 3.0 (TransferSize=1MB, TransferWays=8) + cảnh báo USB 2.0.
-  2. Chống rớt trigger sát nhau: TriggerCacheEnable=True, AcquisitionFrameRateEnable=False,
-     TriggerDelay=0.0, gỡ DeviceLinkThroughputLimitMode (hoặc đẩy lên nMax).
-  3. Tự động bảo toàn Hardware Trigger (TriggerMode=ON & TriggerSource!=Software trong UserSet).
-  4. GrabStrategy chuẩn cho cả 3 chế độ:
+  2. Tôn trọng tuyệt đối cấu hình UserSet theo từng cơ cấu máy (FREERUN / HW_TRIGGER / SW_TRIGGER):
+     - KHÔNG tự ý ép đổi Free-Run sang Software Trigger (tránh lệch thời điểm phơi sáng gây nhòe chuyển động).
+     - KHÔNG tự ý ghi đè TriggerDelay / AcquisitionFrameRateEnable trong UserSet (bảo toàn chống rung cơ khí).
+     - Hỗ trợ bật tường minh Software Trigger + TriggerCacheEnable=True cho chuyền tốc độ cao khi cần.
+  3. GrabStrategy chuẩn cho cả 3 chế độ:
      - SW_TRIGGER / HW_TRIGGER -> MV_GrabStrategy_OneByOne + ImageNodeNum=4
      - FREERUN                 -> MV_GrabStrategy_LatestImagesOnly + ImageNodeNum=4
-  5. Timeout động theo ExposureTime & chuẩn USB (tự cộng biên an toàn khi phát hiện USB 2.0).
-  6. Thread-safe buf_lock bao trọn [Trigger -> GetImageBuffer -> Zero-Copy Convert -> finally FreeImageBuffer].
-  7. Zero-Copy Bayer8/Mono8/RGB8/BGR8 -> RGB (~3.2ms/5MP, chuẩn hệ màu RGB dự án) + fallback SDK theo nFrameLen.
-  8. Đóng thiết bị an toàn (StopGrabbing -> CloseDevice -> finally DestroyHandle, không rò rỉ handle khi đứt cáp).
-  9. Đầy đủ 100% API cho cả Auto, Manual, Mirror, BasicDemo, DeviceConfig, MvExportArrayBuff.
+  4. Timeout động theo ExposureTime & chuẩn USB (tự cộng biên an toàn khi phát hiện USB 2.0).
+  5. Thread-safe buf_lock bao trọn [Trigger -> GetImageBuffer -> Convert -> finally FreeImageBuffer].
+  6. Giải mã Bayer chuẩn nét hãng Hikvision (MV_CC_ConvertPixelType + MV_CC_SetBayerCvtQuality(1) xuất trực tiếp
+     vào numpy RGB không copy thừa — giữ 100% độ sắc nét như bản gốc, loại bỏ mờ/viền màu của OpenCV Bilinear);
+     Zero-Copy cho Mono8 / RGB8_Packed / BGR8_Packed.
+  7. Đóng thiết bị an toàn (StopGrabbing -> CloseDevice -> finally DestroyHandle, không rò rỉ handle khi đứt cáp).
+  8. Đầy đủ 100% API cho cả Auto, Manual, Mirror, BasicDemo, DeviceConfig, MvExportArrayBuff.
 """
 
 import sys
@@ -133,15 +136,11 @@ class CameraOperation:
       - Mirror mode : Open_device -> grabbing -> grab_frame -> not_grabbing
     """
 
-    # Quy ước GenICam (tọa độ (0,0)) <-> OpenCV (tọa độ (1,1)):
-    # Đã kiểm chứng thực nghiệm: cả 4 mẫu Bayer8 đều giải mã ra đúng kênh RGB [R, G, B].
-    _BAYER8_TO_RGB = {
-        PixelType_Gvsp_BayerGR8: cv2.COLOR_BayerGB2RGB,
-        PixelType_Gvsp_BayerRG8: cv2.COLOR_BayerBG2RGB,
-        PixelType_Gvsp_BayerGB8: cv2.COLOR_BayerGR2RGB,
-        PixelType_Gvsp_BayerBG8: cv2.COLOR_BayerRG2RGB,
-        PixelType_Gvsp_Mono8:    cv2.COLOR_GRAY2RGB,
-    }
+    # Lưu ý quan trọng về chất lượng ảnh:
+    # KHÔNG dùng cv2.cvtColor(BayerXX2RGB) (Bilinear 3x3 thô sơ gây mất ~45% độ nét & tăng viền màu giả).
+    # Toàn bộ định dạng Bayer đi qua MV_CC_ConvertPixelType của Hikvision MVS SDK (Edge-Aware, chất lượng = 1 Balanced)
+    # và ghi trực tiếp vào numpy RGB đích (không memcpy thừa). Chỉ giữ Zero-Copy cho định dạng lossless (Mono8/RGB8/BGR8).
+    DEFAULT_BAYER_CVT_QUALITY = 1  # 0=Fast(Bilinear), 1=Balanced(Edge-Aware chuẩn MVS), 2=Optimal(HB)
 
     def __init__(
         self,
@@ -192,6 +191,7 @@ class CameraOperation:
         self._tlayer_type          = None
         self._usb_bcd              = None
         self._last_frame_num       = -1
+        self.bayer_cvt_quality     = self.DEFAULT_BAYER_CVT_QUALITY
 
         self._sw_trigger_timeout_ms = self._calc_timeout_ms(exposure_time)
 
@@ -288,7 +288,14 @@ class CameraOperation:
             if hasattr(self.obj_cam, "MV_USB_SetTransferWays"):
                 self.obj_cam.MV_USB_SetTransferWays(8)
 
-        # Khởi tạo an toàn ở TriggerMode = OFF (Manual giữ nguyên Free-Run; Auto sẽ gọi enable_software_trigger)
+        # Thiết lập chất lượng giải mã Bayer chuẩn Hikvision MVS (1 = Balanced / Edge-Aware, nét căng như bản gốc)
+        if hasattr(self.obj_cam, "MV_CC_SetBayerCvtQuality"):
+            try:
+                self.obj_cam.MV_CC_SetBayerCvtQuality(int(self.bayer_cvt_quality))
+            except Exception:
+                pass
+
+        # Khởi tạo an toàn ở TriggerMode = OFF (Manual giữ nguyên Free-Run; Auto sẽ đồng bộ theo UserSet sau UserSetLoad)
         ret_tm = self.obj_cam.MV_CC_SetEnumValue("TriggerMode", MV_TRIGGER_MODE_OFF)
         if ret_tm != 0:
             print("warning: set initial TriggerMode OFF fail! ret[0x%x]" % ret_tm)
@@ -350,14 +357,24 @@ class CameraOperation:
         return ret_close
 
     # ─────────────────────────────────────────────────────────────────────────
-    # TỐI ƯU TỐC ĐỘ & CẤU HÌNH SOFTWARE / HARDWARE TRIGGER (CHẾ ĐỘ AUTO)
+    # ĐỒNG BỘ USERSET & TỐI ƯU TỐC ĐỘ / SOFTWARE / HARDWARE TRIGGER (CHẾ ĐỘ AUTO)
     # ─────────────────────────────────────────────────────────────────────────
 
-    def _optimize_acquisition_speed(self):
-        """Gỡ giới hạn FPS/TriggerDelay/ThroughputLimit và bật TriggerCache chống rớt shot liên tiếp."""
-        self.obj_cam.MV_CC_SetBoolValue("AcquisitionFrameRateEnable", False)
-        self.obj_cam.MV_CC_SetFloatValue("TriggerDelay", 0.0)
-        self.obj_cam.MV_CC_SetBoolValue("TriggerCacheEnable", True)
+    def _optimize_acquisition_speed(self, preserve_user_timing: bool = True):
+        """
+        Tối ưu băng thông & chống rớt trigger mà KHÔNG phá hỏng thông số thời điểm chụp trong UserSet:
+          - preserve_user_timing=True (MẶC ĐỊNH):
+              * Bảo toàn 100% TriggerDelay & AcquisitionFrameRateEnable đã tinh chỉnh trong UserSet.
+              * Chỉ bật TriggerCacheEnable=True (khi đang ở chế độ Trigger) và gỡ nghẽn băng thông nếu cần.
+          - preserve_user_timing=False (chỉ khi cơ cấu tốc độ cao chủ động ép):
+              * Gỡ giới hạn AcquisitionFrameRateEnable=False và TriggerDelay=0.0.
+        """
+        if not preserve_user_timing:
+            self.obj_cam.MV_CC_SetBoolValue("AcquisitionFrameRateEnable", False)
+            self.obj_cam.MV_CC_SetFloatValue("TriggerDelay", 0.0)
+
+        if self._is_trigger_mode:
+            self.obj_cam.MV_CC_SetBoolValue("TriggerCacheEnable", True)
 
         ret_lim = self.obj_cam.MV_CC_SetEnumValue("DeviceLinkThroughputLimitMode", 0)
         if ret_lim != 0:
@@ -374,6 +391,10 @@ class CameraOperation:
         if exp_us and exp_us > 0:
             self.exposure_time = exp_us
             self._sw_trigger_timeout_ms = self._calc_timeout_ms(exp_us)
+
+        st_td = MVCC_FLOATVALUE()
+        memset(byref(st_td), 0, sizeof(st_td))
+        td_us = st_td.fCurValue if self.obj_cam.MV_CC_GetFloatValue("TriggerDelay", st_td) == 0 else None
 
         st_tc = c_bool(False)
         tc_val = st_tc.value if self.obj_cam.MV_CC_GetBoolValue("TriggerCacheEnable", st_tc) == 0 else None
@@ -397,16 +418,52 @@ class CameraOperation:
             link_str = "N/A"
 
         exp_ms = exp_us / 1000.0 if exp_us is not None else -1.0
+        td_ms = td_us / 1000.0 if td_us is not None else 0.0
         _log.info(
-            "[HIK Cam] Ready | mode=%s | link=%s | fmt=%s | Exp=%.2fms | FPS=%.1f | TriggerCache=%s | timeout=%dms",
-            self._capture_mode, link_str, fmt_str, exp_ms, res_fps, tc_val, self._sw_trigger_timeout_ms,
+            "[HIK Cam] Ready | mode=%s | link=%s | fmt=%s | Exp=%.2fms | TrigDelay=%.2fms | FPS=%.1f | TriggerCache=%s | BayerQ=%d | timeout=%dms",
+            self._capture_mode, link_str, fmt_str, exp_ms, td_ms, res_fps, tc_val,
+            int(self.bayer_cvt_quality), self._sw_trigger_timeout_ms,
         )
 
-    def enable_software_trigger(self):
+    def sync_trigger_mode_from_camera(self):
         """
-        Bật Software Trigger (TriggerMode=ON, TriggerSource=Software) cho chế độ Auto.
+        Đọc & đồng bộ chế độ chụp (FREERUN / SW_TRIGGER / HW_TRIGGER) 100% theo cấu hình UserSet hiện có trên camera.
+        KHÔNG tự ý ép đổi Free-Run sang Software Trigger và KHÔNG ghi đè TriggerDelay / FPS của UserSet.
+        """
+        if not self.b_open_device or self.obj_cam is None:
+            return MV_E_CALLORDER
+
+        st_mode = MVCC_ENUMVALUE()
+        st_src = MVCC_ENUMVALUE()
+        memset(byref(st_mode), 0, sizeof(st_mode))
+        memset(byref(st_src), 0, sizeof(st_src))
+        ret_m = self.obj_cam.MV_CC_GetEnumValue("TriggerMode", st_mode)
+        ret_s = self.obj_cam.MV_CC_GetEnumValue("TriggerSource", st_src)
+
+        if ret_m == 0 and st_mode.nCurValue == MV_TRIGGER_MODE_ON:
+            self._is_trigger_mode = True
+            if ret_s == 0 and st_src.nCurValue == MV_TRIGGER_SOURCE_SOFTWARE:
+                self._use_software_trigger = True
+                self._capture_mode = "SW_TRIGGER"
+            else:
+                self._use_software_trigger = False
+                self._capture_mode = "HW_TRIGGER"
+            # Chỉ bật TriggerCache + gỡ nghẽn băng thông, GIỮ NGUYÊN TriggerDelay & FPS của UserSet
+            self._optimize_acquisition_speed(preserve_user_timing=True)
+        else:
+            self._is_trigger_mode = False
+            self._use_software_trigger = False
+            self._capture_mode = "FREERUN"
+
+        self._last_frame_num = -1
+        self._update_and_log_trigger_diagnostics()
+        return MV_OK
+
+    def enable_software_trigger(self, preserve_user_timing: bool = True):
+        """
+        Bật Software Trigger (TriggerMode=ON, TriggerSource=Software) cho cơ cấu tốc độ cao yêu cầu chủ động.
         - Tự động bảo toàn Hardware Trigger nếu UserSet đang cấu hình TriggerMode=ON & TriggerSource!=Software.
-        - Gỡ giới hạn tốc độ & bật TriggerCacheEnable=True chống rớt trigger sát nhau.
+        - Mặc định preserve_user_timing=True để không ghi đè TriggerDelay / FPS đã lưu trong UserSet.
         """
         if not self.b_open_device:
             return MV_E_CALLORDER
@@ -420,18 +477,15 @@ class CameraOperation:
         ret_s = self.obj_cam.MV_CC_GetEnumValue("TriggerSource", st_src)
         if ret_m == 0 and ret_s == 0:
             if st_mode.nCurValue == MV_TRIGGER_MODE_ON and st_src.nCurValue != MV_TRIGGER_SOURCE_SOFTWARE:
-                self._optimize_acquisition_speed()
                 self._is_trigger_mode      = True
                 self._use_software_trigger = False
                 self._capture_mode         = "HW_TRIGGER"
+                self._optimize_acquisition_speed(preserve_user_timing=preserve_user_timing)
                 print("[HIK Cam] Giữ nguyên Hardware Trigger từ UserSet (TriggerSource=%d)" % st_src.nCurValue)
                 self._update_and_log_trigger_diagnostics()
                 return MV_OK
 
-        # 2. Gỡ giới hạn tốc độ + bật TriggerCache
-        self._optimize_acquisition_speed()
-
-        # 3. Trình tự chuẩn: TriggerMode=OFF -> TriggerSource=Software -> TriggerMode=ON
+        # 2. Trình tự chuẩn: TriggerMode=OFF -> TriggerSource=Software -> TriggerMode=ON
         ret = self.obj_cam.MV_CC_SetEnumValue("TriggerMode", MV_TRIGGER_MODE_OFF)
         if ret != 0:
             print("warning: enable_software_trigger set TriggerMode OFF fail! ret[0x%x]" % ret)
@@ -454,6 +508,7 @@ class CameraOperation:
         self._use_software_trigger = True
         self._capture_mode         = "SW_TRIGGER"
         self._last_frame_num       = -1
+        self._optimize_acquisition_speed(preserve_user_timing=preserve_user_timing)
         self._update_and_log_trigger_diagnostics()
         return MV_OK
 
@@ -601,16 +656,16 @@ class CameraOperation:
         return None
 
     # ─────────────────────────────────────────────────────────────────────────
-    # CHUYỂN ĐỔI BUFFER ZERO-COPY SANG NUMPY RGB (AN TOÀN TRƯỚC FreeImageBuffer)
+    # CHUYỂN ĐỔI BUFFER SANG NUMPY RGB CHUẨN NÉT HIKVISION (AN TOÀN TRƯỚC FreeImageBuffer)
     # ─────────────────────────────────────────────────────────────────────────
 
     def _convert_frame(self, stOutFrame):
         """
         Chuyển MV_FRAME_OUT sang numpy array RGB (H, W, 3) uint8 độc lập với bộ nhớ SDK:
-          - Bayer8 / Mono8 : Zero-Copy view -> cv2.cvtColor (OpenCV tự cấp phát buffer mới độc lập).
-          - RGB8_Packed    : Zero-Copy view -> .copy() (bắt buộc copy trước khi FreeImageBuffer).
-          - BGR8_Packed    : Zero-Copy view -> cv2.cvtColor(..., COLOR_BGR2RGB).
-          - Multi-byte khác (Bayer10/12, YUV422, Mono10/12): fallback MV_CC_ConvertPixelType theo nFrameLen.
+          - Mono8 / RGB8_Packed / BGR8_Packed: Zero-Copy lossless (không nội suy Bayer, 0 mất nét).
+          - Toàn bộ Bayer8/10/12, YUV422, Mono10/12...: dùng trực tiếp MV_CC_ConvertPixelType của Hikvision
+            MVS SDK (Edge-Aware Demosaicing nét căng y hệt bản gốc) ghi thẳng vào mảng numpy RGB đích
+            (không memcpy buf_cache thừa, không Color_numpy 3-slice).
         """
         frame_info = stOutFrame.stFrameInfo
         pixel_type = frame_info.enPixelType
@@ -619,10 +674,10 @@ class CameraOperation:
         if nWidth <= 0 or nHeight <= 0 or int(frame_info.nFrameLen) <= 0:
             return None
 
-        cvt_code = self._BAYER8_TO_RGB.get(pixel_type)
-        if cvt_code is not None:
+        # Định dạng lossless (không trải qua demosaicing Bayer) -> Zero-Copy trực tiếp
+        if pixel_type == PixelType_Gvsp_Mono8:
             raw_img = np.ctypeslib.as_array(stOutFrame.pBufAddr, shape=(nHeight, nWidth))
-            return cv2.cvtColor(raw_img, cvt_code)
+            return cv2.cvtColor(raw_img, cv2.COLOR_GRAY2RGB)
 
         if pixel_type == PixelType_Gvsp_RGB8_Packed:
             img = np.ctypeslib.as_array(stOutFrame.pBufAddr, shape=(nHeight, nWidth, 3))
@@ -632,9 +687,10 @@ class CameraOperation:
             img = np.ctypeslib.as_array(stOutFrame.pBufAddr, shape=(nHeight, nWidth, 3))
             return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
-        # Fallback SDK cho Bayer 10/12-bit, YUV422, Mono10/12, v.v.
+        # Bayer8 / Bayer10 / Bayer12 / YUV422 / Mono10 / Mono12 -> Hikvision MVS SDK Edge-Aware Demosaicing
+        # Xuất thẳng vào numpy array RGB C-contiguous (1 bước duy nhất, giữ 100% độ nét căng như mã cũ).
+        dst_np = np.empty((nHeight, nWidth, 3), dtype=np.uint8)
         n_convert_size = nWidth * nHeight * 3
-        dst_buff = (c_ubyte * n_convert_size)()
         convertParam = MV_CC_PIXEL_CONVERT_PARAM()
         memset(byref(convertParam), 0, sizeof(convertParam))
         convertParam.nWidth = nWidth
@@ -643,15 +699,15 @@ class CameraOperation:
         convertParam.nSrcDataLen = frame_info.nFrameLen
         convertParam.enSrcPixelType = pixel_type
         convertParam.enDstPixelType = PixelType_Gvsp_RGB8_Packed
-        convertParam.pDstBuffer = dst_buff
+        convertParam.pDstBuffer = dst_np.ctypes.data_as(POINTER(c_ubyte))
         convertParam.nDstBufferSize = n_convert_size
 
         ret = self.obj_cam.MV_CC_ConvertPixelType(convertParam)
         if ret != 0:
-            print(f"[HIK Cam] Convert pixel fail! pixel_type={hex(pixel_type)}, ret[0x{ret:x}]")
+            _log.warning("[HIK Cam] MV_CC_ConvertPixelType fail! pixel_type=%s, ret=0x%x", hex(pixel_type), ret)
             return None
 
-        return np.frombuffer(dst_buff, dtype=np.uint8, count=n_convert_size).reshape((nHeight, nWidth, 3)).copy()
+        return dst_np
 
     def IsImageColor(self, enPixelType):
         return "mono" if Is_mono_data(enPixelType) else "color"
@@ -929,7 +985,19 @@ class CameraOperation:
         if self.camera_params.get("Gain") is not None:
             self.gain = self.camera_params["Gain"]
         if self.camera_params.get("TriggerMode") is not None:
-            self._is_trigger_mode = (self.camera_params["TriggerMode"] == MV_TRIGGER_MODE_ON)
+            is_trig = (self.camera_params["TriggerMode"] == MV_TRIGGER_MODE_ON)
+            self._is_trigger_mode = is_trig
+            if is_trig:
+                trig_src = self.camera_params.get("TriggerSource")
+                if trig_src == MV_TRIGGER_SOURCE_SOFTWARE:
+                    self._use_software_trigger = True
+                    self._capture_mode = "SW_TRIGGER"
+                else:
+                    self._use_software_trigger = False
+                    self._capture_mode = "HW_TRIGGER"
+            else:
+                self._use_software_trigger = False
+                self._capture_mode = "FREERUN"
 
         exposure_us = self.camera_params.get("ExposureTime")
         if exposure_us and exposure_us > 0:

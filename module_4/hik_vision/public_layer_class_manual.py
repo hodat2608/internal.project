@@ -5,7 +5,7 @@ from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import QMessageBox
 # [BACKUP - MÃ CŨ]
 # from core.CamOperation_class import *
-# [MÃ MỚI - HỢP NHẤT AUTO + MANUAL]
+# [MÃ MỚI - ĐANG SỬ DỤNG (HỢP NHẤT AUTO + MANUAL)]
 from core.CamOperation_class_all_new import *
 from core.MvCameraControl_class import *
 from core.MvErrorDefine_const import *
@@ -15,7 +15,7 @@ import ctypes
 from PyQt5 import QtCore, QtGui, QtWidgets, QtMultimedia
 # [BACKUP - MÃ CŨ]
 # from core.core_plus_manual import Initial_Device
-# [MÃ MỚI - HỢP NHẤT AUTO + MANUAL]
+# [MÃ MỚI - ĐANG SỬ DỤNG (HỢP NHẤT AUTO + MANUAL)]
 from core.core_plus_auto_all_new import Initial_Device
 
 # 获取选取设备信息的索引，通过[]之间的字符去解析

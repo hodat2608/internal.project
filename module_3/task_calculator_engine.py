@@ -254,6 +254,29 @@ def format_rule_hud_desc(r: Dict[str, Any]) -> str:
         return f"{lbl1}.{p1} {op}"
 
     if v1 is not None and v2 is not None:
+        if op in ('<', '<=', '>', '>=', '==', '!='):
+            m_op = str(r.get('math_op') or 'NONE').strip()
+            off_v = r.get('offset_val')
+            rhs_base = r.get('rhs_base')
+            if rhs_base is None:
+                rhs_base = v2
+            raw_dist = abs(float(v1) - float(rhs_base))
+
+            if m_op in ('+', '-') and off_v is not None:
+                off_abs = abs(float(off_v))
+                rhs_expr = f"{lbl2}.{p2} {m_op} {_fv(off_abs)}"
+                u_sfx = 'mm' if u == 'mm' else 'px'
+                d_str = _fv(raw_dist)
+                d_num = d_str[:-len(u_sfx)] if d_str.endswith(u_sfx) else d_str
+                dist_note = f"[dist:{d_num}/{_fv(off_abs)}]"
+            elif m_op in ('*', '/') and off_v is not None:
+                rhs_expr = f"{lbl2}.{p2} {m_op} {float(off_v):g}"
+                dist_note = f"[dist:{_fv(raw_dist)}]"
+            else:
+                rhs_expr = f"{lbl2}.{p2}"
+                dist_note = f"[dist:{_fv(raw_dist)}]"
+
+            return f"{lbl1}.{p1} {op} {rhs_expr} ({_fv(v1)} vs {_fv(v2)}) {dist_note}"
         return f"{lbl1}.{p1} {op} {lbl2}.{p2} ({_fv(v1)} vs {_fv(v2)})"
     return f"{lbl1}.{p1} {op} {lbl2}.{p2}"
 
@@ -555,6 +578,7 @@ def evaluate_single_pair(
         except Exception:
             rhs_base = 0.0
 
+    offset_num = 0.0
     if math_op != 'NONE':
         offset_num = parse_math_offset(math_operand_val, box_2)
         if math_op == '+':
@@ -582,6 +606,9 @@ def evaluate_single_pair(
         'pass': pair_pass,
         'lhs_val': lhs_val,
         'rhs_val': rhs_val,
+        'rhs_base': rhs_base,
+        'math_op': math_op,
+        'offset_val': offset_num,
         'delta': delta,
         'is_spatial': False,
         'operator': operator
@@ -928,6 +955,9 @@ def evaluate_task_calculator(
                 'scope': inst_scope,
                 'lhs_val': res.get('lhs_val'),
                 'rhs_val': res.get('rhs_val'),
+                'rhs_base': res.get('rhs_base'),
+                'math_op': res.get('math_op', rule.get('math_op', 'NONE')),
+                'offset_val': res.get('offset_val', 0.0),
                 'delta': delta,
                 'cond_matched': res.get('cond_matched'),
                 'target_type': target_type,

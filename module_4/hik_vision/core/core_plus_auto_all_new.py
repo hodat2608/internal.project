@@ -11,9 +11,12 @@ Toàn bộ các lỗi tồn đọng ở bản cũ đã được khắc phục tr
   - Làm sạch `dict_device.clear()` trước mỗi lần `enum_devices()`.
   - Đọc đúng `stGigEInfo.chSerialNumber` (không đọc nhầm union `stUsb3VInfo`).
   - Không văng `UnboundLocalError` khi `nDeviceNum == 0`; gán đúng `chModelName`/`PartNo` cho đúng camera `self.serial`.
-  - Tự động kích hoạt `enable_software_trigger()` (và bảo toàn Hardware Trigger nếu UserSet cấu hình sẵn)
-    ngay sau `open_device_camera()` và sau mọi lần `set_user_selector()` (`UserSetLoad`).
-  - Tự động dùng timeout động theo `ExposureTime` & chuẩn USB (không hardcode `timeout=115ms`).
+  - Tôn trọng tuyệt đối chế độ Trigger lưu trong `UserSet` (`FREERUN` / `HW_TRIGGER` / `SW_TRIGGER`) sau mỗi lần
+    `open_device_camera()` và `set_user_selector()` (`UserSetLoad`), KHÔNG tự ý ép Free-Run sang Software Trigger
+    hay ghi đè `TriggerDelay` (tránh nhòe chuyển động trên chuyền cơ cấu cũ). Chỉ bật ép `enable_software_trigger()`
+    khi truyền tường minh `auto_software_trigger=True`.
+  - Tự động dùng timeout động theo `ExposureTime` & chuẩn USB (không hardcode `timeout=115ms`), mặc định
+    `clear_buffer=False` để không vứt bỏ frame tĩnh đang sẵn sàng trong `LatestImagesOnly`.
   - Tách biệt sạch giữa Auto (Software/Hardware Trigger) và Manual/Mirror (giữ nguyên hành vi Free-Run / thao tác tay).
 """
 
@@ -76,7 +79,7 @@ class Initial_Device_Auto(QObject):
       - Tương thích trực tiếp với `main_core.py`, `camera_watchdog.py` và `public_layer_class_auto.py`.
     """
 
-    def __init__(self, serial, port, auto_software_trigger: bool = True):
+    def __init__(self, serial, port, auto_software_trigger: bool = False):
         super().__init__()
         self.deviceList = MV_CC_DEVICE_INFO_LIST()
         self.cam = MvCamera()
@@ -206,12 +209,13 @@ class Initial_Device_Auto(QObject):
         _log.info('[HIK Auto] Stop Grabbing MVS DRIVER Successfully!')
         return MV_OK
 
-    def GetImgArayBuffer(self, timeout=None, clear_buffer: bool = True):
+    def GetImgArayBuffer(self, timeout=None, clear_buffer: bool = False):
         """
-        Lấy 1 frame RGB mới nhất theo đúng chế độ trigger đang hoạt động:
-          - SW_TRIGGER: dùng timeout động theo ExposureTime + chuẩn USB (không clear thừa trên hot path).
-          - HW_TRIGGER: đợi xung phần cứng (không clear frame đang chờ).
-          - FREERUN   : xả buffer cũ (nếu clear_buffer=True) rồi lấy ảnh mới nhất.
+        Lấy 1 frame RGB chuẩn nét theo đúng chế độ đang hoạt động từ UserSet:
+          - FREERUN   : lấy ngay frame mới nhất trong slot LatestImagesOnly (mặc định clear_buffer=False để
+                        không vứt bỏ frame tĩnh vừa chụp đúng nhịp PLC).
+          - SW_TRIGGER: phát TriggerSoftware -> GetImageBuffer theo timeout động (ExposureTime + chuẩn USB).
+          - HW_TRIGGER: đợi xung phần cứng (không xả frame đang chờ).
         """
         if not self._has_cam_operation():
             return None
@@ -235,9 +239,10 @@ class Initial_Device_Auto(QObject):
 
     def set_user_selector(self, user_index=None):
         """
-        Nạp UserSet từ camera và lập tức cấu hình lại Software Trigger + tối ưu tốc độ
-        (vì `UserSetLoad` có thể reset `TriggerMode` về `OFF` hoặc bật lại giới hạn FPS/băng thông).
-        Tự động bảo toàn Hardware Trigger nếu UserSet đang cấu hình `TriggerSource != Software`.
+        Nạp UserSet từ camera và đồng bộ chính xác chế độ chụp theo cấu hình đã lưu trong UserSet:
+          - Mặc định (auto_software_trigger=False): gọi sync_trigger_mode_from_camera() -> tôn trọng 100%
+            FREERUN / HW_TRIGGER / SW_TRIGGER & TriggerDelay lưu trong UserSet.
+          - Khi chủ đích bật auto_software_trigger=True: gọi enable_software_trigger() (vẫn bảo toàn HW_TRIGGER).
         """
         if not self._has_cam_operation():
             return MV_E_CALLORDER
@@ -254,9 +259,11 @@ class Initial_Device_Auto(QObject):
             _log.warning('[HIK Auto] Load UserSet%s warning ret=0x%x', target_idx, ret)
 
         if self._auto_software_trigger:
-            ret_sw = self.obj_cam_operation.enable_software_trigger()
+            ret_sw = self.obj_cam_operation.enable_software_trigger(preserve_user_timing=True)
             if ret_sw != 0:
                 _log.warning('[HIK Auto] enable_software_trigger after UserSet%s warning ret=0x%x', target_idx, ret_sw)
+        else:
+            self.obj_cam_operation.sync_trigger_mode_from_camera()
 
         if was_grabbing:
             self.obj_cam_operation.grabbing()
@@ -297,7 +304,7 @@ class Initial_Device_Auto(QObject):
 
 class Layer_Initial_Device_Auto(Initial_Device_Auto):
     """Lớp bọc công khai tương thích 100% với `public_layer_class_auto.Layer_Initial_Device_Auto`."""
-    def __init__(self, serial, port, auto_software_trigger: bool = True):
+    def __init__(self, serial, port, auto_software_trigger: bool = False):
         super().__init__(serial, port, auto_software_trigger=auto_software_trigger)
 
 

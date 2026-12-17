@@ -1,0 +1,4 @@
+2026-12-16 17:35:25 [INFO] legion.module_4.hik_vision.core.CamOperation_class_all_new: [HIK Cam] Ready | mode=FREERUN | link=N/A | fmt=0x1080009 | Exp=5.00ms | TrigDelay=25.00ms | FPS=30.0 | TriggerCache=True | BayerQ=1 | timeout=80ms
+2026-12-16 17:35:25 [INFO] legion.module_4.hik_vision.core.core_plus_auto_all_new: [HIK Auto] Set UserSet1 successfully (mode=FREERUN)
+2026-12-16 17:35:25 [INFO] legion.module_4.hik_vision.core.CamOperation_class_all_new: [HIK Cam] Ready | mode=HW_TRIGGER | link=N/A | fmt=0x1080009 | Exp=5.00ms | TrigDelay=15.00ms | FPS=30.0 | TriggerCache=True | BayerQ=1 | timeout=80ms
+2026-12-16 17:35:25 [INFO] legion.module_4.hik_vision.core.CamOperation_class_all_new: [HIK Cam] Ready | mode=SW_TRIGGER | link=N/A | fmt=0x1080009 | Exp=5.00ms | TrigDelay=5.00ms | FPS=30.0 | TriggerCache=True | BayerQ=1 | timeout=80ms
