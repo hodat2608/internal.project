@@ -1579,7 +1579,7 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
         row2.setSpacing(10)
 
         lbl_plc_reg = QtWidgets.QLabel("PLC Register:")
-        lbl_plc_reg.setFixedWidth(80)
+        lbl_plc_reg.setMinimumWidth(100)
         row2.addWidget(lbl_plc_reg)
         self.line_plc_register = QtWidgets.QLineEdit()
         self.line_plc_register.setPlaceholderText("Để trống nếu không gửi")
@@ -1631,6 +1631,17 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
         vlayout_task.addLayout(row2)
 
         content_layout.addWidget(group_task)
+
+        # 1A. GROUPBOX RIÊNG: PHẠM VI ÁP DỤNG (TASK - MODEL / TASK - SHOT)
+        group_scope = QtWidgets.QGroupBox("🎯 Phạm Vi Áp Dụng (Task - Model / Task - Shot)")
+        vlayout_scope = QtWidgets.QVBoxLayout(group_scope)
+        vlayout_scope.setSpacing(6)
+        vlayout_scope.setContentsMargins(12, 14, 12, 10)
+        from module_3.task_shot_scope_widget import TaskShotScopeWidget, resolve_camera_max_shots
+        _cam_max_shots = resolve_camera_max_shots(self.cursor, self.camera_id, min_default=4)
+        self.shot_scope_widget = TaskShotScopeWidget(max_shots=_cam_max_shots, parent=group_scope)
+        vlayout_scope.addWidget(self.shot_scope_widget)
+        content_layout.addWidget(group_scope)
 
         # 1B. GROUPBOX QUY ĐỔI & ĐƠN VỊ HIỂN THỊ (QUICK CONVERT: PIXEL ⇄ MILLIMETER & DPI)
         group_unit = QtWidgets.QGroupBox("📏 Quy Đổi && Đơn Vị Hiển Thị (Quick Convert: Pixel ⇄ Millimeter)")
@@ -2400,6 +2411,8 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
 
                 self.chk_task_enabled.setChecked(bool(self.task_data.get('enabled', True)))
                 self.chk_show_overlay_text.setChecked(bool(self.task_data.get('show_overlay_text', True)))
+                if hasattr(self, 'shot_scope_widget'):
+                    self.shot_scope_widget.set_apply_shots(self.task_data.get('apply_shots', ''))
                 self.line_plc_register.setText(self.task_data.get('assign_register', ''))
                 val_state = self.task_data.get('value_state', self.task_data.get('Value_State', 1))
                 self.spin_plc_state.setValue(int(val_state if val_state is not None else 1))
@@ -2878,6 +2891,12 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "Chưa có Quy Tắc", "Vui lòng thêm ít nhất 1 Rule cho Task này trước khi lưu!")
             return
 
+        apply_shots_val = ''
+        if hasattr(self, 'shot_scope_widget'):
+            ok_scope, apply_shots_val = self.shot_scope_widget.validate_and_get_apply_shots(parent=self)
+            if not ok_scope:
+                return
+
         task_data = {
             'id': self.task_data.get('id'),
             'camera_id': self.camera_id,
@@ -2900,6 +2919,7 @@ class TaskRuleEditorDialog(QtWidgets.QDialog):
             'dpi': int(self.spin_dpi.value()),
             'display_unit': str(self.combo_display_unit.currentData() or 'px').strip().lower(),
             'show_overlay_text': self.chk_show_overlay_text.isChecked(),
+            'apply_shots': apply_shots_val,
         }
 
         # ─────────────────────────────────────────────────────────────

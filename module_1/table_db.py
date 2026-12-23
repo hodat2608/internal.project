@@ -166,6 +166,7 @@ TABLES = [
         description_image VARCHAR(255) NOT NULL,
         select_camera VARCHAR(255) NOT NULL,
         select_model VARCHAR(255) NOT NULL,
+        select_shot VARCHAR(50) NOT NULL DEFAULT 'None',
         register VARCHAR(255) NOT NULL,
         value_on VARCHAR(255) NOT NULL,
         value_off VARCHAR(255) NOT NULL,

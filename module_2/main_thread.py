@@ -899,6 +899,11 @@ class main_thread(HomeScreenMixin):
         self.ui.pyuic5_window = Pyuic5(self.ui,self.main_core_connection,self.main_core)
 
     def open_pyuic5(self):
+        if not self.main_core.mode_init:
+            try:
+                self.ui.pyuic5_window.core.update_menu()
+            except Exception as e:
+                _log.warning("[open_pyuic5] Could not refresh Device Manager menu: %s", e)
         self.ui.pyuic5_window.MainWindow.show()
 
     def init_Pyuic5(self):
@@ -937,7 +942,11 @@ class main_thread(HomeScreenMixin):
             self.ui_sub_2 = DataImportDialog()
             self.ui_sub_2.setupUi(self.sub_DataImportDialog)
             self.sub_DataImportDialog.show()
-            self.data_import_core = DataImport(self.main_core.connection, self.ui_sub_2)
+            self.data_import_core = DataImport(
+                self.main_core.connection,
+                self.ui_sub_2,
+                on_import_success=self._on_data_import_success,
+            )
             query_all_table = self.data_import_core.query_all_table()
             self.ui_sub_2.btnBrowseProjectFolder.clicked.connect(self.data_import_core.browser_folder_import_data)
             self.ui_sub_2.treeSchemas.itemClicked.connect(self.data_import_core.on_schema_clicked)
@@ -947,6 +956,136 @@ class main_thread(HomeScreenMixin):
             self.ui_sub_2.btnUnselectAll.clicked.connect(self.data_import_core.unselect_all)
             self.ui_sub_2.btnStartImport.clicked.connect(self.data_import_core.import_data)
             self.ui_sub_2.btnCloseProgress.clicked.connect(self.data_import_core.close_window)
+
+    def _detect_imported_login_mode(self) -> int:
+        """
+        Đọc chế độ đăng nhập (0 = Manual, 1 = Auto) từ bảng `DATA_AUTO_LOGIN`.`INFOR` sau khi Import ZIP.
+        Luôn bọc khóa an toàn `_db_lock` để tránh xung đột với các luồng nền MySQL.
+        """
+        conn = getattr(self.main_core, 'connection', None)
+        if not conn:
+            return int(getattr(self.main_core, 'mode_init', 0))
+        try:
+            from module_3.task_calculator_db import _db_lock, ensure_connection_alive
+            with _db_lock:
+                ensure_connection_alive(conn)
+                try:
+                    conn.commit()
+                except Exception:
+                    pass
+                cur = conn.cursor()
+                try:
+                    cur.execute("SELECT manual, automatic FROM `DATA_AUTO_LOGIN`.`INFOR` LIMIT 1")
+                    row = cur.fetchone()
+                finally:
+                    try:
+                        cur.close()
+                    except Exception:
+                        pass
+                if row is not None:
+                    manual = bool(row[0])
+                    automatic = bool(row[1])
+                    return 0 if (manual and not automatic) else 1
+        except Exception as e:
+            _log.warning("[_detect_imported_login_mode] Không đọc được DATA_AUTO_LOGIN.INFOR: %s", e)
+        return int(getattr(self.main_core, 'mode_init', 0))
+
+    def _auto_restart_after_import(self):
+        """Khởi động lại sạch sẽ tiến trình ứng dụng sau khi Import CSDL chế độ Auto."""
+        import subprocess
+        try:
+            app_inst = QtWidgets.QApplication.instance()
+            if app_inst:
+                app_inst.setProperty("is_restarting", True)
+                app_inst.setProperty("is_exiting", True)
+            if hasattr(self, 'main_core') and self.main_core:
+                try:
+                    if self.main_core.connection:
+                        self.main_core.connection.commit()
+                except Exception:
+                    pass
+                try:
+                    self.main_core.stop_monitoring()
+                except Exception as e:
+                    _log.warning("[_auto_restart_after_import] stop_monitoring warning: %s", e)
+            try:
+                for widget in QtWidgets.QApplication.topLevelWidgets():
+                    widget.hide()
+            except Exception:
+                pass
+
+            cmd = [sys.executable] + (sys.argv[1:] if getattr(sys, 'frozen', False) else sys.argv)
+            _log.info("[_auto_restart_after_import] Restarting application: %s", cmd)
+            subprocess.Popen(cmd)
+            os._exit(0)
+        except Exception as e:
+            _log.error("[_auto_restart_after_import] Lỗi khởi động lại ứng dụng: %s", e)
+            QMessageBox.critical(
+                None, "Lỗi khởi động lại",
+                f"Import đã thành công nhưng không thể tự khởi động lại ứng dụng:\n{e}\n\nVui lòng tắt và mở lại phần mềm."
+            )
+
+    def _on_data_import_success(self, imported_dbs=None):
+        """
+        Xử lý hậu kỳ sau khi Import file .zip vào MySQL thành công:
+        - Nếu CSDL vừa import ở chế độ Manual (mode_init == 0):
+            Hot-Reload trực tiếp (đồng bộ mode_init=0, làm mới menu Operator -> Device Manager ngay lập tức,
+            KHÔNG cần khởi động lại phần mềm).
+        - Nếu CSDL vừa import ở chế độ Auto (mode_init == 1):
+            Tự động khởi động lại ứng dụng sạch sẽ (Auto-Restart) để nạp PLC/Watchdog/Weights và tự động mở
+            thẳng vào các tab Line Code đã cấu hình trong CSDL vừa import.
+        """
+        new_mode = self._detect_imported_login_mode()
+
+        if new_mode == 0:
+            # --- CHẾ ĐỘ MANUAL: HOT-RELOAD NGAY LẬP TỨC, KHÔNG TẮT APP ---
+            try:
+                prev_mode = int(getattr(self.main_core, 'mode_init', 0))
+                self.main_core.mode_init = 0
+                # Nếu trước đó app đang chạy phiên Auto -> đóng gọn cửa sổ Auto cũ để tránh chiếm camera/PLC ngầm
+                if prev_mode == 1 and hasattr(self.main_core, 'pyuic6_instance') and self.main_core.pyuic6_instance:
+                    try:
+                        self.main_core.pyuic6_instance.Close_window()
+                        self.main_core.pyuic6_instance = None
+                    except Exception as e_cls:
+                        _log.warning("[_on_data_import_success] Không thể đóng phiên Auto cũ: %s", e_cls)
+                if hasattr(self.main_core, 'dict_list_line') and isinstance(self.main_core.dict_list_line, dict):
+                    self.main_core.dict_list_line.clear()
+
+                # Làm mới ngay menu Operator -> Device Manager (module_1.main_core.core.update_menu)
+                if hasattr(self.ui, 'pyuic5_window') and hasattr(self.ui.pyuic5_window, 'core'):
+                    self.ui.pyuic5_window.core.update_menu()
+            except Exception as e:
+                _log.error("[_on_data_import_success] Lỗi Hot-Reload chế độ Manual: %s", e)
+
+            QMessageBox.information(
+                None,
+                "Thành công (Manual Mode)",
+                "Quá trình Import CSDL và Model Weights đã hoàn tất!\n\n"
+                "CSDL vừa import đang ở chế độ Manual — danh sách trong\n"
+                "Operator -> Device Manager đã được cập nhật ngay lập tức,\n"
+                "bạn có thể sử dụng luôn mà không cần khởi động lại phần mềm."
+            )
+            try:
+                if hasattr(self, 'sub_DataImportDialog') and self.sub_DataImportDialog:
+                    self.sub_DataImportDialog.close()
+            except Exception:
+                pass
+        else:
+            # --- CHẾ ĐỘ AUTO: TỰ ĐỘNG KHỞI ĐỘNG LẠI SẠCH SẼ ĐỂ VÀO THẲNG LINE CODE ---
+            QMessageBox.information(
+                None,
+                "Thành công (Auto Mode)",
+                "Quá trình Import CSDL và Model Weights đã hoàn tất!\n\n"
+                "CSDL vừa import đang ở chế độ Auto — phần mềm sẽ tự động\n"
+                "khởi động lại ngay để nạp cấu hình và tự mở các tab Line Code."
+            )
+            try:
+                if hasattr(self, 'sub_DataImportDialog') and self.sub_DataImportDialog:
+                    self.sub_DataImportDialog.close()
+            except Exception:
+                pass
+            self._auto_restart_after_import()
             
     def auto_mysql(self):
         self.sub = QtWidgets.QMainWindow()

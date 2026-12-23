@@ -1011,6 +1011,18 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
 
         right_layout.addWidget(grp_info)
 
+        # 1B. Phạm vi áp dụng riêng (Task - Model / Task - Shot)
+        grp_scope = QtWidgets.QGroupBox("🎯 Phạm Vi Áp Dụng (Task - Model / Task - Shot)")
+        grp_scope.setStyleSheet(left_box.styleSheet())
+        layout_scope = QtWidgets.QVBoxLayout(grp_scope)
+        layout_scope.setContentsMargins(10, 12, 10, 10)
+        layout_scope.setSpacing(6)
+        from module_3.task_shot_scope_widget import TaskShotScopeWidget, resolve_camera_max_shots
+        _cam_max_shots = resolve_camera_max_shots(self.cursor, self.camera_id, min_default=4)
+        self.shot_scope_widget = TaskShotScopeWidget(max_shots=_cam_max_shots, parent=grp_scope)
+        layout_scope.addWidget(self.shot_scope_widget)
+        right_layout.addWidget(grp_scope)
+
         # 2. Danh sách các vùng ROI & Tên vùng (luôn dùng được kể cả khi chỉ Highlight)
         self.grp_zone_list = QtWidgets.QGroupBox("📋 2. Danh Sách Vùng ROI")
         self.grp_zone_list.setStyleSheet(left_box.styleSheet())
@@ -1477,6 +1489,8 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
         tname = self.task_data.get('task_name') or f"ROI_Inspection_Model_{self.model_id}"
         self.txt_task_name.setText(tname)
         self.chk_task_enabled.setChecked(bool(self.task_data.get('enabled', True)))
+        if hasattr(self, 'shot_scope_widget'):
+            self.shot_scope_widget.set_apply_shots(self.task_data.get('apply_shots', ''))
 
         # PLC
         self.txt_plc_register.setText(str(self.task_data.get('assign_register') or ''))
@@ -2198,7 +2212,13 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "Chưa có vùng ROI", "Vui lòng vẽ ít nhất một vùng ROI kiểm tra trên khung nhìn!")
             return
 
-        # Prepare Task Data (Đơn Model Scope)
+        apply_shots_val = ''
+        if hasattr(self, 'shot_scope_widget'):
+            ok_scope, apply_shots_val = self.shot_scope_widget.validate_and_get_apply_shots(parent=self)
+            if not ok_scope:
+                return
+
+        # Prepare Task Data (Đơn Model Scope / hoặc Phạm Vi Shot chỉ định)
         task_data = {
             'id': self.task_data.get('id'),
             'camera_id': self.camera_id,
@@ -2214,6 +2234,7 @@ class RoiZoneEditorDialog(QtWidgets.QDialog):
             'value_ok': self.spin_plc_ok.value(),
             'value_bit_off': self.spin_plc_ng.value(),
             'value_ng': self.spin_plc_ng.value(),
+            'apply_shots': apply_shots_val,
         }
 
         rule_data = {

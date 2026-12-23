@@ -902,6 +902,22 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
              </column>
              <column>
               <property name="text">
+               <string>Select Shot</string>
+              </property>
+              <property name="font">
+               <font>
+                <family>Segoe UI</family>
+                <pointsize>10</pointsize>
+                <weight>75</weight>
+                <bold>true</bold>
+               </font>
+              </property>
+              <property name="textAlignment">
+               <set>AlignCenter</set>
+              </property>
+             </column>
+             <column>
+              <property name="text">
                <string>View Detection</string>
               </property>
               <property name="font">

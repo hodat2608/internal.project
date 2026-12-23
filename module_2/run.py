@@ -121,6 +121,17 @@ class VisionMainWindow(QMainWindow):
         self.shortcut_escape = QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_Escape), self)
         self.shortcut_escape.activated.connect(self._exit_fullscreen)
 
+        # Khởi chạy dịch vụ giám sát cảnh báo đầy dung lượng ổ cứng hoàn toàn ngoài tiến trình chính
+        QtCore.QTimer.singleShot(3000, self._start_disk_alert_monitor)
+
+    def _start_disk_alert_monitor(self):
+        """Khởi động bộ giám sát dung lượng ổ cứng nền (độc lập 100%, không liên quan luồng PLC/Camera)."""
+        try:
+            from module_2.disk_alert_manager import get_disk_alert_monitor
+            get_disk_alert_monitor().start(check_immediately=True)
+        except Exception as e:
+            _log.debug("[DiskAlert] Không thể khởi động giám sát dung lượng ổ cứng: %s", e)
+
     def _toggle_fullscreen(self):
         """Bật / tắt chế độ toàn màn hình (Full Screen)."""
         if self.isFullScreen():
@@ -200,6 +211,26 @@ class VisionMainWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Xử lý sự kiện đóng cửa sổ chính qua logic của main_thread."""
+        if getattr(self, '_perf_progress', None) is not None:
+            try:
+                self._perf_progress.close()
+            except Exception:
+                pass
+        if getattr(self, '_performance_window', None) is not None:
+            try:
+                self._performance_window.close()
+            except Exception:
+                pass
+        if getattr(self, '_system_summary_window', None) is not None:
+            try:
+                self._system_summary_window.close()
+            except Exception:
+                pass
+        try:
+            from module_2.disk_alert_manager import get_disk_alert_monitor
+            get_disk_alert_monitor().stop()
+        except Exception:
+            pass
         if self.hardware_key_guard:
             try:
                 self.hardware_key_guard.stop()
@@ -218,7 +249,7 @@ class VisionMainWindow(QMainWindow):
             "<h2>AI Vision Pro Inspection System</h2>"
             "<p><b>Phiên bản:</b> 2.0 (Build 2026)</p>"
             "<p><b>Mô tả:</b> Hệ thống kiểm tra chất lượng sản phẩm công nghiệp ứng dụng AI Deep Learning "
-            "(YOLOv5 / YOLOv8) tích hợp tự động hóa PLC Keyence / Mitsubishi / Omron.</p>"
+            "tích hợp tự động hóa PLC Keyence / Mitsubishi / Omron.</p>"
             "<p><b>Bản quyền:</b> © 2026 AI Vision Team. Tất cả các quyền được bảo lưu.</p>"
         )
 
@@ -253,54 +284,138 @@ class VisionMainWindow(QMainWindow):
         )
 
     def _show_performance_overview(self):
-        """Hiển thị tổng quan hiệu năng hệ thống (CPU, RAM, GPU AI)."""
-        cpu_usage = "N/A"
-        ram_usage = "N/A"
+        """Hiển thị giao diện Performance Monitor kèm thanh Progress Bar mượt mà khi nạp phần cứng lần đầu."""
         try:
-            import psutil
-            cpu_usage = f"{psutil.cpu_percent()}%"
-            ram_usage = f"{psutil.virtual_memory().percent}%"
-        except Exception:
-            pass
+            # Nếu cửa sổ đã được khởi tạo trước đó -> mở lên ngay lập tức (không cần nạp lại CMD)
+            if getattr(self, '_performance_window', None) is not None:
+                win = self._performance_window
+                if win.isMinimized():
+                    win.showNormal()
+                else:
+                    win.show()
+                win.raise_()
+                win.activateWindow()
+                return
 
-        gpu_info = "Không khả dụng / CPU mode"
-        try:
-            import torch
-            if torch.cuda.is_available():
-                gpu_name = torch.cuda.get_device_name(0)
-                mem_alloc = torch.cuda.memory_allocated(0) / (1024 ** 2)
-                gpu_info = f"{gpu_name} (Sử dụng: {mem_alloc:.1f} MB)"
-        except Exception:
-            pass
+            # Chống bấm đúp khi đang thu thập thông tin phần cứng ở luồng nền
+            if getattr(self, '_perf_loading', False):
+                prog = getattr(self, '_perf_progress', None)
+                if prog is not None:
+                    prog.activate_splash()
+                return
 
-        QMessageBox.information(
-            self,
-            "Hiệu năng hệ thống",
-            f"<h3>Tổng quan hiệu năng</h3>"
-            f"<p><b>CPU sử dụng:</b> {cpu_usage}</p>"
-            f"<p><b>RAM sử dụng:</b> {ram_usage}</p>"
-            f"<p><b>GPU AI:</b> {gpu_info}</p>"
-        )
+            from app_utils.progress_bar import AppProgressBar
+            from module_2.perfomance import Main as PerformanceMonitorWindow, PerfPreloader
+
+            self._perf_loading = True
+            self._perf_progress = AppProgressBar(
+                title="Performance Monitor",
+                message="Đang khởi tạo trình giám sát hiệu năng...",
+                subtitle="Đang thu thập thông tin CPU, ổ đĩa, mạng và GPU...",
+                maximum=100,
+                parent=self,
+                modal=False,
+            )
+            self._perf_progress.update_status(
+                "Đang khởi tạo trình giám sát hiệu năng...",
+                "Vui lòng đợi trong giây lát...",
+                5,
+            )
+
+            preloader = PerfPreloader(self)
+            self._perf_preloader = preloader
+
+            def _on_prog(pct, msg, detail):
+                prog = getattr(self, '_perf_progress', None)
+                if prog is not None:
+                    prog.update_status(msg, detail, pct)
+
+            def _cleanup_loader():
+                self._perf_loading = False
+                prog = getattr(self, '_perf_progress', None)
+                self._perf_progress = None
+                if prog is not None:
+                    try:
+                        prog.close()
+                    except Exception:
+                        pass
+
+            def _on_done(payload):
+                try:
+                    prog = getattr(self, '_perf_progress', None)
+                    if prog is not None:
+                        prog.update_status(
+                            "Đang dựng giao diện Performance Monitor...",
+                            "Khởi tạo biểu đồ và bảng thông số...",
+                            95,
+                        )
+                    self._performance_window = PerformanceMonitorWindow(preloaded=payload)
+                    if prog is not None:
+                        prog.update_status("Hoàn tất!", "Đang mở Performance Monitor...", 100)
+                except Exception as e_ui:
+                    _log.error("[_show_performance_overview] Lỗi dựng UI Performance Monitor: %s", e_ui)
+                    _cleanup_loader()
+                    QMessageBox.warning(
+                        self,
+                        "Lỗi Performance Monitor",
+                        f"Không thể mở cửa sổ Performance Monitor:\n{e_ui}"
+                    )
+                    return
+
+                _cleanup_loader()
+                win = self._performance_window
+                win.show()
+                win.raise_()
+                win.activateWindow()
+
+            def _on_failed(err_msg):
+                _log.error("[_show_performance_overview] Lỗi thu thập dữ liệu phần cứng: %s", err_msg)
+                _cleanup_loader()
+                QMessageBox.warning(
+                    self,
+                    "Lỗi Performance Monitor",
+                    f"Không thể thu thập dữ liệu phần cứng:\n{err_msg}"
+                )
+
+            preloader.progress.connect(_on_prog)
+            preloader.done.connect(_on_done)
+            preloader.failed.connect(_on_failed)
+            preloader.start()
+        except Exception as e:
+            self._perf_loading = False
+            if getattr(self, '_perf_progress', None) is not None:
+                try:
+                    self._perf_progress.close()
+                except Exception:
+                    pass
+                self._perf_progress = None
+            _log.error("[_show_performance_overview] Lỗi mở Performance Monitor: %s", e)
+            QMessageBox.warning(
+                self,
+                "Lỗi Performance Monitor",
+                f"Không thể mở cửa sổ Performance Monitor:\n{e}"
+            )
 
     def _show_system_summary(self):
-        """Hiển thị tóm tắt trạng thái kết nối PLC, MySQL và thông số hiện tại."""
-        core_inst = self.main_core
-        plc_ip = getattr(core_inst, 'ip_address_plc', 'N/A')
-        plc_port = getattr(core_inst, 'port_plc', 'N/A')
-        item_code = getattr(core_inst, 'item_code', 'Chưa chọn')
-        line_code = getattr(core_inst, 'line_code', 'Chưa chọn')
-        db_status = "Đã kết nối" if (core_inst and core_inst.connection and core_inst.connection.is_connected()) else "Chưa kết nối"
-
-        QMessageBox.information(
-            self,
-            "Thông tin hệ thống",
-            f"<h3>Thông tin tổng quát hệ thống</h3>"
-            f"<p><b>Cơ sở dữ liệu MySQL:</b> {db_status}</p>"
-            f"<p><b>PLC Module:</b> {getattr(core_inst, 'plc_module', 'KEYENCE')}</p>"
-            f"<p><b>Địa chỉ PLC:</b> {plc_ip}:{plc_port}</p>"
-            f"<p><b>Item Code hiện tại:</b> {item_code}</p>"
-            f"<p><b>Line Code hiện tại:</b> {line_code}</p>"
-        )
+        """Hiển thị giao diện System Summary (module_2/system_summary.py)."""
+        try:
+            if not hasattr(self, '_system_summary_window') or self._system_summary_window is None:
+                from module_2.system_summary import SystemSummaryWidget
+                self._system_summary_window = SystemSummaryWidget()
+            win = self._system_summary_window
+            if win.isMinimized():
+                win.showNormal()
+            else:
+                win.show()
+            win.raise_()
+            win.activateWindow()
+        except Exception as e:
+            _log.error("[_show_system_summary] Lỗi mở System Summary: %s", e)
+            QMessageBox.warning(
+                self,
+                "Lỗi System Summary",
+                f"Không thể mở cửa sổ System Summary:\n{e}"
+            )
 
 
 def check_license(main_core_instance, splash=None) -> bool:

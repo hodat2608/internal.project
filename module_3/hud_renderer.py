@@ -167,6 +167,123 @@ def _truncate_text_to_width(text: str, prefix: str, font, font_scale: float, thi
     return txt + "..."
 
 
+def _wrap_text_to_width(
+    text: str,
+    font,
+    font_scale: float,
+    thickness: int,
+    max_w: int,
+    max_lines: int = 4,
+) -> list:
+    """
+    Tự động xuống dòng thông minh cho nội dung Task dài vượt quá chiều rộng HUD (max_w).
+    - Nếu vừa 1 dòng -> trả về [text] (giữ nguyên hiển thị gọn như cũ).
+    - Nếu vượt quá max_w -> ưu tiên ngắt tại khoảng trắng; nếu dòng hiện tại quá ngắn (VD chỉ có "Task:")
+      mà từ tiếp theo rất dài (tên Task nối bằng '_') thì tách từ tại '_' để không lãng phí cả dòng đầu.
+    - Giới hạn tối đa max_lines dòng để không làm phình quá mức HUD; chỉ cắt '...' ở dòng cuối nếu vẫn dư.
+    """
+    if not text:
+        return [""]
+    (tw_full, _), _ = cv2.getTextSize(text, font, font_scale, thickness)
+    if tw_full <= max_w:
+        return [text]
+    if max_w <= 24:
+        return [text[:8]]
+
+    def _text_w(s: str) -> int:
+        return cv2.getTextSize(s, font, font_scale, thickness)[0][0]
+
+    def _split_token_for_width(tok: str, avail_w: int) -> tuple:
+        """Tách phần đầu dài nhất của tok vừa avail_w (ưu tiên tại '_', '-', '/', ':', ',', '|')."""
+        if avail_w <= 24 or _text_w(tok) <= avail_w:
+            return tok, ""
+        cut = 0
+        best_sep = -1
+        for i in range(1, len(tok) + 1):
+            if _text_w(tok[:i]) <= avail_w:
+                cut = i
+                if tok[i - 1] in ("_", "-", "/", ":", ",", "|"):
+                    best_sep = i
+            else:
+                break
+        use_cut = best_sep if best_sep >= max(4, cut // 2) else cut
+        if use_cut <= 0:
+            return "", tok
+        return tok[:use_cut], tok[use_cut:]
+
+    def _split_oversized_token(tok: str) -> list:
+        """Tách 1 token không khoảng trắng dài hơn max_w theo dấu phân tách hoặc theo ký tự."""
+        pieces = []
+        rem = tok
+        while rem:
+            if _text_w(rem) <= max_w:
+                pieces.append(rem)
+                break
+            head, tail = _split_token_for_width(rem, max_w)
+            if not head:
+                pieces.append(rem[:1])
+                rem = rem[1:]
+            else:
+                pieces.append(head)
+                rem = tail
+        return pieces
+
+    # Chuẩn hóa token theo khoảng trắng, đồng thời mở rộng token đơn quá rộng
+    raw_words = text.split(" ")
+    tokens = []
+    for w in raw_words:
+        if not w:
+            continue
+        if _text_w(w) <= max_w:
+            tokens.append(w)
+        else:
+            tokens.extend(_split_oversized_token(w))
+
+    lines = []
+    curr = ""
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        candidate = f"{curr} {tok}" if curr else tok
+        if _text_w(candidate) <= max_w:
+            curr = candidate
+            idx += 1
+        else:
+            # Nếu dòng hiện tại quá ngắn (< 35% max_w, VD chỉ có "Task:") và từ tiếp theo rất dài (> 60% max_w),
+            # tách bớt phần đầu của từ (tại '_' / '-') ghép lên dòng hiện tại để tránh 1 dòng trống trải.
+            if curr and _text_w(curr) < int(max_w * 0.35) and _text_w(tok) > int(max_w * 0.60):
+                prefix_w = _text_w(curr + " ")
+                avail = max_w - prefix_w
+                head, tail = _split_token_for_width(tok, avail)
+                if head and tail and len(head) >= 4:
+                    lines.append(f"{curr} {head}")
+                    curr = ""
+                    tokens[idx] = tail
+                    if len(lines) >= max_lines - 1:
+                        rest = " ".join(tokens[idx:])
+                        lines.append(_truncate_text_to_width(rest, "", font, font_scale, thickness, max_w))
+                        return lines
+                    continue
+
+            if curr:
+                lines.append(curr)
+                curr = ""
+                if len(lines) >= max_lines - 1:
+                    rest = " ".join(tokens[idx:])
+                    lines.append(_truncate_text_to_width(rest, "", font, font_scale, thickness, max_w))
+                    return lines
+            else:
+                lines.append(_truncate_text_to_width(tok, "", font, font_scale, thickness, max_w))
+                idx += 1
+                if len(lines) >= max_lines:
+                    return lines
+
+    if curr:
+        lines.append(curr)
+
+    return lines[:max_lines] if lines else [text]
+
+
 def render_compact_inspection_hud(
     image_rgb: np.ndarray,
     draw_list: list,
@@ -263,23 +380,37 @@ def render_compact_inspection_hud(
     (tw_tag_ok, th_tag_ok), _ = cv2.getTextSize("[OK]", font, font_scale_body, thick_tag)
     tag_box_w = max(tw_tag_ng, tw_tag_ok)
 
+    max_single_text_w = max(60, max_body_w - tag_box_w - tag_gap)
+    sub_line_gap = max(3, line_spacing - 2)
+
     def _build_single_row(entry: dict) -> dict:
-        txt = _truncate_text_to_width(
+        wrapped = _wrap_text_to_width(
             entry["text"],
-            f"[{entry['status']}]  ",
             font,
             font_scale_body,
             thick_body,
-            max_body_w,
+            max_single_text_w,
+            max_lines=4,
         )
-        (tw_t, th_t), _ = cv2.getTextSize(txt, font, font_scale_body, thick_body)
+        max_line_w = 0
+        single_line_h = th_tag_ok
+        for ln in wrapped:
+            (tw_l, th_l), _ = cv2.getTextSize(ln, font, font_scale_body, thick_body)
+            if tw_l > max_line_w:
+                max_line_w = tw_l
+            if th_l > single_line_h:
+                single_line_h = th_l
+        total_h = len(wrapped) * single_line_h + max(0, len(wrapped) - 1) * sub_line_gap
         return {
             "kind": "single",
             "status": entry["status"],
             "is_ng": entry["is_ng"],
-            "text": txt,
-            "width": tag_box_w + tag_gap + tw_t,
-            "height": max(th_t, th_tag_ok),
+            "text": wrapped[0],
+            "lines": wrapped,
+            "line_h": single_line_h,
+            "sub_gap": sub_line_gap,
+            "width": tag_box_w + tag_gap + max_line_w,
+            "height": total_h,
         }
 
     planned_rows = []
@@ -444,21 +575,32 @@ def render_compact_inspection_hud(
         cv2.line(out, (hud_x1 + pad, curr_y), (hud_x2 - pad, curr_y), (50, 60, 80), max(1, int(round(hud_scale))))
 
         for r in visible_rows:
-            curr_y += line_spacing + r["height"]
-            if curr_y > hud_y2 - 4:
-                break
-
             kind = r["kind"]
             if kind == "more":
+                curr_y += line_spacing + r["height"]
+                if curr_y > hud_y2 - 4:
+                    break
                 cv2.putText(out, r["text"], (hud_x1 + pad, curr_y), font, font_scale_body, (160, 185, 210), thick_body, cv2.LINE_AA)
             elif kind == "single":
+                lines_to_draw = r.get("lines") or [r["text"]]
+                ln_h = r.get("line_h", r["height"])
+                s_gap = r.get("sub_gap", sub_line_gap)
                 tag_text = f"[{r['status']}]"
                 tag_color = COLOR_NG if r["is_ng"] else COLOR_OK
-                cv2.putText(out, tag_text, (hud_x1 + pad, curr_y), font, font_scale_body, tag_color, thick_tag, cv2.LINE_AA)
                 text_x = hud_x1 + pad + tag_box_w + tag_gap
                 text_color = (255, 220, 220) if r["is_ng"] else (230, 235, 240)
-                cv2.putText(out, r["text"], (text_x, curr_y), font, font_scale_body, text_color, thick_body, cv2.LINE_AA)
+
+                for li, ln_txt in enumerate(lines_to_draw):
+                    curr_y += (line_spacing if li == 0 else s_gap) + ln_h
+                    if curr_y > hud_y2 - 4:
+                        break
+                    if li == 0:
+                        cv2.putText(out, tag_text, (hud_x1 + pad, curr_y), font, font_scale_body, tag_color, thick_tag, cv2.LINE_AA)
+                    cv2.putText(out, ln_txt, (text_x, curr_y), font, font_scale_body, text_color, thick_body, cv2.LINE_AA)
             elif kind == "grid":
+                curr_y += line_spacing + r["height"]
+                if curr_y > hud_y2 - 4:
+                    break
                 col_w = r["col_w"]
                 for col_i, cell in enumerate(r["cells"]):
                     cell_x = hud_x1 + pad + col_i * (col_w + col_gap)

@@ -127,6 +127,79 @@ class core:
             elif hasattr(event, 'accept'):
                 event.accept()
 
+    def _cleanup_saved_defaults(self, cursor, db_name: str, item_codes=None, delete_all_for_db: bool = False):
+        """
+        Dọn sạch các bản ghi tham chiếu cũ trong `ITEM_CODE_SAVE`.`DATA_SAVE_DEFAULT`,
+        `ITEM_CODE_SAVE`.`CAMERA_MODE_SAVE_DEFAULT` và file cache local khi xóa Database hoặc Item Code.
+        """
+        db_str = str(db_name or '').strip()
+        codes = {str(c).strip() for c in (item_codes or []) if c is not None and str(c).strip()}
+        had_default_for_db = False
+
+        # 1. Dọn ITEM_CODE_SAVE.DATA_SAVE_DEFAULT
+        try:
+            cursor.execute("SHOW TABLES FROM `ITEM_CODE_SAVE` LIKE 'DATA_SAVE_DEFAULT'")
+            if cursor.fetchone():
+                if delete_all_for_db:
+                    cursor.execute(
+                        "SELECT name_item_code FROM `ITEM_CODE_SAVE`.`DATA_SAVE_DEFAULT` WHERE LOWER(name_line) = LOWER(%s)",
+                        (db_str,)
+                    )
+                    for row in cursor.fetchall():
+                        had_default_for_db = True
+                        if row and row[0]:
+                            codes.add(str(row[0]).strip())
+                    cursor.execute(
+                        "DELETE FROM `ITEM_CODE_SAVE`.`DATA_SAVE_DEFAULT` WHERE LOWER(name_line) = LOWER(%s)",
+                        (db_str,)
+                    )
+                elif codes:
+                    placeholders = ', '.join(['%s'] * len(codes))
+                    cursor.execute(
+                        f"DELETE FROM `ITEM_CODE_SAVE`.`DATA_SAVE_DEFAULT` "
+                        f"WHERE LOWER(name_line) = LOWER(%s) AND name_item_code IN ({placeholders})",
+                        (db_str, *tuple(codes))
+                    )
+        except Exception as e:
+            _log.warning("[_cleanup_saved_defaults] Lỗi dọn DATA_SAVE_DEFAULT cho '%s': %s", db_str, e)
+
+        # 2. Dọn ITEM_CODE_SAVE.CAMERA_MODE_SAVE_DEFAULT
+        try:
+            cursor.execute("SHOW TABLES FROM `ITEM_CODE_SAVE` LIKE 'CAMERA_MODE_SAVE_DEFAULT'")
+            if cursor.fetchone():
+                if codes:
+                    placeholders = ', '.join(['%s'] * len(codes))
+                    cursor.execute(
+                        f"DELETE FROM `ITEM_CODE_SAVE`.`CAMERA_MODE_SAVE_DEFAULT` WHERE item_code IN ({placeholders})",
+                        tuple(codes)
+                    )
+                if delete_all_for_db and had_default_for_db:
+                    # Nếu bản ghi default trước đó trỏ đúng vào DB bị xóa nhưng item_code rỗng
+                    cursor.execute("DELETE FROM `ITEM_CODE_SAVE`.`CAMERA_MODE_SAVE_DEFAULT` WHERE item_code = '' OR item_code IS NULL")
+        except Exception as e:
+            _log.warning("[_cleanup_saved_defaults] Lỗi dọn CAMERA_MODE_SAVE_DEFAULT cho '%s': %s", db_str, e)
+
+        # 3. Dọn file cache local camera_mode_save_default.json nếu có
+        try:
+            import json, os
+            cache_file = os.path.join(os.getcwd(), 'System_Logs', 'camera_mode_save_default.json')
+            if os.path.exists(cache_file) and (codes or (delete_all_for_db and had_default_for_db)):
+                with open(cache_file, 'r', encoding='utf-8') as f:
+                    cache_data = json.load(f)
+                if isinstance(cache_data, dict):
+                    changed = False
+                    for k in list(cache_data.keys()):
+                        v = cache_data.get(k)
+                        v_code = str(v.get('item_code', '')).strip() if isinstance(v, dict) else ''
+                        if (v_code in codes) or (delete_all_for_db and had_default_for_db and v_code == ''):
+                            del cache_data[k]
+                            changed = True
+                    if changed:
+                        with open(cache_file, 'w', encoding='utf-8') as f:
+                            json.dump(cache_data, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            _log.debug("[_cleanup_saved_defaults] Lỗi dọn cache local: %s", e)
+
     def delete_database(self, db):
         confirm = QtWidgets.QMessageBox.warning(None, "CẢNH BÁO NGUY HIỂM", 
             f"Bạn đang yêu cầu XÓA TOÀN BỘ Database '{db}'.\nTất cả dữ liệu, các bảng và mã hàng trong Database này sẽ bị XÓA VĨNH VIỄN!\n\nBạn có CHẮC CHẮN muốn xóa không?", 
@@ -138,10 +211,31 @@ class core:
                 if self.connection is None:
                     QtWidgets.QMessageBox.critical(None, "Lỗi", "Chưa kết nối Database!")
                     return
-                cursor = self.connection.cursor()
-                cursor.execute(f"DROP DATABASE `{db}`")
-                self.connection.commit()
-                QtWidgets.QMessageBox.information(None, "Thành công", f"Đã xóa hoàn toàn Database '{db}'.")
+                from module_3.task_calculator_db import _db_lock, ensure_connection_alive
+                with _db_lock:
+                    ensure_connection_alive(self.connection)
+                    cursor = self.connection.cursor()
+                    # Thu thập toàn bộ mã hàng thuộc DB trước khi DROP để dọn sạch bảng lưu mặc định
+                    db_item_codes = []
+                    try:
+                        cursor.execute(f"SHOW TABLES FROM `{db}` LIKE 'ITEMS_CODE'")
+                        if cursor.fetchone():
+                            cursor.execute(f"SELECT name_line_code FROM `{db}`.`ITEMS_CODE`")
+                            db_item_codes = [r[0] for r in cursor.fetchall() if r and r[0]]
+                    except Exception:
+                        pass
+
+                    cursor.execute(f"DROP DATABASE `{db}`")
+                    self._cleanup_saved_defaults(cursor, db, item_codes=db_item_codes, delete_all_for_db=True)
+                    self.connection.commit()
+
+                # Cập nhật lại cache dict_list_line nếu đang có trong main_core
+                if self.main_core and isinstance(getattr(self.main_core, 'dict_list_line', None), dict):
+                    for k in list(self.main_core.dict_list_line.keys()):
+                        if str(k).lower() == str(db).lower():
+                            del self.main_core.dict_list_line[k]
+
+                QtWidgets.QMessageBox.information(None, "Thành công", f"Đã xóa hoàn toàn Database '{db}' và dọn dữ liệu mặc định liên quan.")
                 self.update_menu()
             except Exception as e:
                 QtWidgets.QMessageBox.critical(None, "Lỗi", f"Không thể xóa Database: {e}")
@@ -163,10 +257,14 @@ class core:
                 if self.connection is None:
                     QtWidgets.QMessageBox.critical(None, "Lỗi", "Chưa kết nối Database!")
                     return
-                cursor = self.connection.cursor()
-                # Trỏ thẳng vào bảng db.ITEMS_CODE không dùng USE
-                cursor.execute(f"DELETE FROM `{db}`.ITEMS_CODE WHERE name_line_code = %s", (code,))
-                self.connection.commit()
+                from module_3.task_calculator_db import _db_lock, ensure_connection_alive
+                with _db_lock:
+                    ensure_connection_alive(self.connection)
+                    cursor = self.connection.cursor()
+                    # Trỏ thẳng vào bảng db.ITEMS_CODE không dùng USE
+                    cursor.execute(f"DELETE FROM `{db}`.ITEMS_CODE WHERE name_line_code = %s", (code,))
+                    self._cleanup_saved_defaults(cursor, db, item_codes=[code], delete_all_for_db=False)
+                    self.connection.commit()
                 QtWidgets.QMessageBox.information(None, "Thành công", f"Đã xóa thành công mã hàng '{code}'.")
                 self.update_menu()
             except Exception as e:

@@ -1188,18 +1188,86 @@ class core:
                 except Exception as e:
                     _log.error("Error while reading trigger %s for item %s: %s", register, item_code, e)
 
+    def _validate_and_clean_saved_default(self, restored_item: str, restored_line: str) -> bool:
+        """
+        Kiểm tra Database `restored_line` và mã hàng `restored_item` còn tồn tại thực tế trong MySQL hay không.
+        Nếu Database / Item Code đã bị xóa trước đó -> tự động dọn sạch bản ghi rác trong
+        `ITEM_CODE_SAVE`.`DATA_SAVE_DEFAULT` & `CAMERA_MODE_SAVE_DEFAULT` để tránh lỗi Unknown database (1049).
+        """
+        if not self.connection or not restored_line or not restored_item:
+            return False
+        with _db_lock:
+            cursor = None
+            try:
+                cursor = self.connection.cursor()
+                cursor.execute(
+                    "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE LOWER(SCHEMA_NAME) = LOWER(%s) LIMIT 1",
+                    (str(restored_line).strip(),)
+                )
+                row_db = cursor.fetchone()
+                db_valid = False
+                if row_db and row_db[0]:
+                    actual_db = row_db[0]
+                    cursor.execute(f"SHOW TABLES FROM `{actual_db}` LIKE 'ITEMS_CODE'")
+                    if cursor.fetchone():
+                        cursor.execute(
+                            f"SELECT 1 FROM `{actual_db}`.`ITEMS_CODE` WHERE name_line_code = %s LIMIT 1",
+                            (str(restored_item).strip(),)
+                        )
+                        if cursor.fetchone():
+                            db_valid = True
+
+                if db_valid:
+                    return True
+
+                _log.warning(
+                    "[startup] Database '%s' hoặc Item Code '%s' không còn tồn tại trong MySQL! "
+                    "Tự động dọn bản ghi cũ trong ITEM_CODE_SAVE và bỏ qua auto-restore.",
+                    restored_line, restored_item
+                )
+                try:
+                    cursor.execute(
+                        "DELETE FROM `ITEM_CODE_SAVE`.`DATA_SAVE_DEFAULT` WHERE LOWER(name_line) = LOWER(%s)",
+                        (str(restored_line).strip(),)
+                    )
+                except Exception:
+                    pass
+                try:
+                    cursor.execute("SHOW TABLES FROM `ITEM_CODE_SAVE` LIKE 'CAMERA_MODE_SAVE_DEFAULT'")
+                    if cursor.fetchone():
+                        cursor.execute(
+                            "DELETE FROM `ITEM_CODE_SAVE`.`CAMERA_MODE_SAVE_DEFAULT` WHERE item_code = %s OR item_code = ''",
+                            (str(restored_item).strip(),)
+                        )
+                except Exception:
+                    pass
+                self.connection.commit()
+                return False
+            except Exception as e:
+                _log.warning("[_validate_and_clean_saved_default] Error validating (%s, %s): %s", restored_line, restored_item, e)
+                return False
+            finally:
+                if cursor:
+                    try:
+                        cursor.close()
+                    except Exception:
+                        pass
+
     def startup(self):
         if self.connection and self.mode_init:
             if self.is_first_startup:
                 self.is_first_startup = False
                 result = self.read_data_save_default()
                 if result:
-                    _log.info(
-                        "Auto-restoring from last saved state: %s, %s (saved at %s)",
-                        result[0][0], result[0][1], result[0][2]
-                    )
                     restored_item = result[0][0]
                     restored_line = result[0][1]
+                    if not self._validate_and_clean_saved_default(restored_item, restored_line):
+                        return
+
+                    _log.info(
+                        "Auto-restoring from last saved state: %s, %s (saved at %s)",
+                        restored_item, restored_line, result[0][2]
+                    )
                     self.item_code = restored_item
                     self.line_code = restored_line
 

@@ -3,6 +3,7 @@ from PyQt5 import QtWidgets
 from functools import partial
 import glob
 import os
+import re
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QSpinBox, QTableWidget,
@@ -14,6 +15,7 @@ import cv2
 from app_logger.app_logger import get_logger as _get_logger, open_log_window
 from module_1.root_path import resource_path
 from module_2.StyleSheet import *
+from module_3.task_calculator_db import _db_lock, get_cycle_shots_from_shotxmodel
 _log = _get_logger('auto_logging_process')
 
 class AutoLoggingProcess:
@@ -57,7 +59,7 @@ class AutoLoggingProcess:
         )
         self.ui_logging.lineEdit_folder_path.setText(folder_path)
 
-    def _get_button_row(self, btn, col=9) -> int:
+    def _get_button_row(self, btn, col=10) -> int:
         """Tìm chỉ số dòng hiện tại của một button nằm trong bảng tableWidget."""
         table = getattr(self.ui_logging, 'tableWidget', None)
         if not table:
@@ -66,6 +68,134 @@ class AutoLoggingProcess:
             if table.cellWidget(r, col) is btn:
                 return r
         return -1
+
+    @staticmethod
+    def _parse_selected_shot(shot_text) -> int | None:
+        """Chuyển chuỗi cột Select Shot ('None' / 'Shot 1' / '2') thành int hoặc None."""
+        s = str(shot_text or "").strip()
+        if not s or s.lower() == "none":
+            return None
+        digits = re.findall(r'\d+', s)
+        if digits:
+            val = int(digits[0])
+            return val if val >= 1 else None
+        return None
+
+    def _ensure_auto_logging_select_shot_column(self, cursor, conn=None):
+        """Tự động bổ sung cột select_shot cho bảng auto_logging nếu DB cũ chưa có (Thread-Safe với _db_lock)."""
+        if cursor is None:
+            return
+        with _db_lock:
+            try:
+                cursor.execute("SHOW COLUMNS FROM auto_logging LIKE 'select_shot'")
+                if not cursor.fetchone():
+                    _log.info("Migrating auto_logging: thêm cột select_shot VARCHAR(50) NOT NULL DEFAULT 'None'")
+                    cursor.execute(
+                        "ALTER TABLE auto_logging ADD COLUMN select_shot VARCHAR(50) NOT NULL DEFAULT 'None' AFTER select_model"
+                    )
+                    if conn is not None:
+                        try:
+                            conn.commit()
+                        except Exception:
+                            pass
+            except Exception as e:
+                _log.debug("Kiểm tra/migrate cột select_shot auto_logging: %s", e)
+
+    def _get_shot_options_for_camera(self, cam_name=None) -> list:
+        """
+        Trả về danh sách tùy chọn cho cột Select Shot: ['None', 'Shot 1', 'Shot 2', ..., 'Shot N']
+        theo đúng số lượng Shot đã lưu trong database (SHOTXMODEL) của camera tương ứng.
+        """
+        cam_id_val = None
+        if cam_name is not None and str(cam_name).strip():
+            digits = re.findall(r'\d+', str(cam_name))
+            if digits:
+                cam_id_val = int(digits[0])
+        if cam_id_val is None and getattr(self, 'camera_id', None) is not None:
+            digits = re.findall(r'\d+', str(self.camera_id))
+            cam_id_val = int(digits[0]) if digits else self.camera_id
+
+        max_shots = 0
+        # 1. Ưu tiên đọc số Shot cấu hình từ DB (SHOTXMODEL) dưới _db_lock
+        cur = getattr(self, 'cursor', None)
+        conn = getattr(self, 'connection', None)
+        if cur is None and conn is not None:
+            try:
+                cur = conn.cursor()
+            except Exception:
+                cur = None
+        if cur is not None and cam_id_val is not None:
+            try:
+                with _db_lock:
+                    max_shots = int(get_cycle_shots_from_shotxmodel(cur, cam_id_val) or 0)
+            except Exception:
+                max_shots = 0
+
+        # 2. Bổ sung từ built_in_objects nếu có thông tin shot thực tế của camera đó
+        if getattr(self, 'built_in_objects', None) and cam_id_val is not None:
+            try:
+                for bk, bval in self.built_in_objects.items():
+                    b_digits = re.findall(r'\d+', str(bk))
+                    if b_digits and int(b_digits[0]) == int(cam_id_val) and isinstance(bval, dict):
+                        sc = int(bval.get('shot_complete') or 0)
+                        if sc > max_shots:
+                            max_shots = sc
+                        sdict = bval.get('shot')
+                        if isinstance(sdict, dict) and sdict:
+                            max_k = max((int(k) for k in sdict.keys() if str(k).isdigit()), default=0)
+                            if max_k > max_shots:
+                                max_shots = max_k
+                        break
+            except Exception:
+                pass
+
+        if max_shots < 1:
+            max_shots = 1
+
+        options = ["None"] + [f"Shot {i}" for i in range(1, max_shots + 1)]
+        return options
+
+    def _create_shot_combo(self, combo_cam: QtWidgets.QComboBox, saved_shot: str = "None") -> QtWidgets.QComboBox:
+        """Tạo ComboBox cột Select Shot ([None | Shot 1 | ...]) và tự đồng bộ khi đổi Camera."""
+        combo_shot = QComboBox()
+        cam_txt = combo_cam.currentText() if combo_cam is not None else None
+        options = self._get_shot_options_for_camera(cam_txt)
+
+        norm_saved = str(saved_shot or "None").strip()
+        if not norm_saved or norm_saved.lower() == "none":
+            norm_saved = "None"
+        else:
+            parsed = self._parse_selected_shot(norm_saved)
+            if parsed is not None:
+                norm_saved = f"Shot {parsed}"
+            else:
+                norm_saved = "None"
+
+        if norm_saved not in options:
+            options.append(norm_saved)
+        combo_shot.addItems(options)
+        combo_shot.setCurrentText(norm_saved)
+        combo_shot.setToolTip(
+            "Chọn 'None' cho chế độ Task - Model (hoặc đếm theo counter_shot khi chạy PLC).\n"
+            "Chọn 'Shot 1..N' để chỉ định cụ thể Shot cho dòng ảnh này."
+        )
+
+        if combo_cam is not None:
+            def _on_cam_changed(new_cam_text, cs=combo_shot):
+                prev_txt = cs.currentText().strip() or "None"
+                new_opts = self._get_shot_options_for_camera(new_cam_text)
+                cs.blockSignals(True)
+                cs.clear()
+                cs.addItems(new_opts)
+                if prev_txt in new_opts:
+                    cs.setCurrentText(prev_txt)
+                else:
+                    cs.setCurrentText("None")
+                cs.blockSignals(False)
+
+            combo_cam.currentTextChanged.connect(_on_cam_changed)
+
+        return combo_shot
 
     def _create_save_button(self, row: int, file_path: str = None) -> QtWidgets.QPushButton:
         """Tạo nút Save cho từng dòng ảnh với giao diện chuyên nghiệp."""
@@ -78,7 +208,7 @@ class AutoLoggingProcess:
         btn.clicked.connect(lambda _=False, r=row, fp=file_path, b=btn: self.on_save_row_clicked(r, fp, b))
         return btn
 
-    def _create_detect_button(self, file_path: str, combo_cam, combo_key) -> QtWidgets.QPushButton:
+    def _create_detect_button(self, file_path: str, combo_cam, combo_key, combo_shot=None) -> QtWidgets.QPushButton:
         """Tạo nút Detect cho cột View Detection."""
         btn = QtWidgets.QPushButton("Detect")
         btn.setCursor(QtGui.QCursor(QtCore.Qt.PointingHandCursor))
@@ -86,7 +216,7 @@ class AutoLoggingProcess:
         if hasattr(self, 'is_unlocked'):
             btn.setEnabled(self.is_unlocked)
         from functools import partial
-        btn.clicked.connect(partial(self.on_detect_clicked, file_path, combo_cam, combo_key))
+        btn.clicked.connect(partial(self.on_detect_clicked, file_path, combo_cam, combo_key, combo_shot))
         return btn
 
     def _show_save_success_effect(self, btn: QtWidgets.QPushButton):
@@ -106,13 +236,13 @@ class AutoLoggingProcess:
             pass
 
     def _adjust_table_columns(self):
-        """Cấu hình lại độ rộng và chế độ hiển thị chuẩn cho 10 cột trong Logging Table để cân đối, đẹp mắt và không bị mất chữ."""
+        """Cấu hình lại độ rộng và chế độ hiển thị chuẩn cho 11 cột trong Logging Table để cân đối, đẹp mắt và không bị mất chữ."""
         table = getattr(self.ui_logging, 'tableWidget', None)
         if not table:
             return
 
-        if table.columnCount() < 10:
-            table.setColumnCount(10)
+        if table.columnCount() < 11:
+            table.setColumnCount(11)
 
         header = table.horizontalHeader()
         header.setCascadingSectionResizes(False)
@@ -147,27 +277,29 @@ class AutoLoggingProcess:
         for r in range(table.rowCount()):
             table.setRowHeight(r, ROW_HEIGHT)
 
-        # Danh sách cấu hình độ rộng chuẩn (px) cho các cột cố định:
-        # Col 0: Join State     -> 105px (Vừa vặn chữ "JOIN STATE", checkbox căn giữa)
-        # Col 2: Description    -> 130px (Vừa vặn chữ "DESCRIPTION")
-        # Col 3: Select Camera  -> 135px (Vừa vặn chữ "SELECT CAMERA", ComboBox camera không bị che mũi tên)
-        # Col 4: Select Model   -> 130px (Vừa vặn chữ "SELECT MODEL", ComboBox model)
-        # Col 5: View Detection -> 140px (Vừa vặn chữ "VIEW DETECTION", nút "Detect" hiển thị trọn vẹn)
-        # Col 6: Register       -> 105px (Vừa vặn chữ "REGISTER" và tên thanh ghi PLC)
-        # Col 7: Value ON       -> 95px  (Vừa vặn chữ "VALUE ON")
-        # Col 8: Value OFF      -> 95px  (Vừa vặn chữ "VALUE OFF")
-        # Col 9: Action (Save)  -> 125px (Đủ không gian hiển thị đầy đủ nút "💾 Data Save", không bị cắt chữ)
+        # Danh sách cấu hình độ rộng chuẩn (px) cho các cột cố định (11 cột: 0..10):
+        # Col 0:  Join State     -> 105px (Vừa vặn chữ "JOIN STATE", checkbox căn giữa)
+        # Col 2:  Description    -> 130px (Vừa vặn chữ "DESCRIPTION")
+        # Col 3:  Select Camera  -> 135px (Vừa vặn chữ "SELECT CAMERA", ComboBox camera)
+        # Col 4:  Select Model   -> 130px (Vừa vặn chữ "SELECT MODEL", ComboBox model)
+        # Col 5:  Select Shot    -> 115px (Vừa vặn chữ "SELECT SHOT", ComboBox [None | Shot 1..N])
+        # Col 6:  View Detection -> 140px (Vừa vặn chữ "VIEW DETECTION", nút "Detect")
+        # Col 7:  Register       -> 105px (Vừa vặn chữ "REGISTER" và tên thanh ghi PLC)
+        # Col 8:  Value ON       -> 95px  (Vừa vặn chữ "VALUE ON")
+        # Col 9:  Value OFF      -> 95px  (Vừa vặn chữ "VALUE OFF")
+        # Col 10: Action (Save)  -> 125px (Đủ không gian hiển thị đầy đủ nút "💾 Data Save")
         
         column_widths = {
             0: 105,
             2: 130,
             3: 135,
             4: 130,
-            5: 140,
-            6: 105,
-            7: 95,
+            5: 115,
+            6: 140,
+            7: 105,
             8: 95,
-            9: 125,
+            9: 95,
+            10: 125,
         }
 
         for col_idx, width in column_widths.items():
@@ -201,6 +333,7 @@ class AutoLoggingProcess:
             'description_image': '',
             'select_camera': '',
             'select_model': '',
+            'select_shot': 'None',
             'register': '',
             'value_on': '',
             'value_off': '',
@@ -253,20 +386,27 @@ class AutoLoggingProcess:
         elif self.ui_logging.tableWidget.item(row, 4):
             data['select_model'] = self.ui_logging.tableWidget.item(row, 4).text().strip()
 
-        # 7. Col 6: Register
-        item6 = self.ui_logging.tableWidget.item(row, 6)
-        if item6 is not None:
-            data['register'] = item6.text().strip()
+        # 7. Col 5: Select Shot
+        cell5 = self.ui_logging.tableWidget.cellWidget(row, 5)
+        if isinstance(cell5, QtWidgets.QComboBox):
+            data['select_shot'] = cell5.currentText().strip() or 'None'
+        elif self.ui_logging.tableWidget.item(row, 5):
+            data['select_shot'] = self.ui_logging.tableWidget.item(row, 5).text().strip() or 'None'
 
-        # 8. Col 7: Value ON
+        # 8. Col 7: Register (Col 6 là nút View Detection)
         item7 = self.ui_logging.tableWidget.item(row, 7)
         if item7 is not None:
-            data['value_on'] = item7.text().strip()
+            data['register'] = item7.text().strip()
 
-        # 9. Col 8: Value OFF
+        # 9. Col 8: Value ON
         item8 = self.ui_logging.tableWidget.item(row, 8)
         if item8 is not None:
-            data['value_off'] = item8.text().strip()
+            data['value_on'] = item8.text().strip()
+
+        # 10. Col 9: Value OFF
+        item9 = self.ui_logging.tableWidget.item(row, 9)
+        if item9 is not None:
+            data['value_off'] = item9.text().strip()
 
         return data
 
@@ -283,7 +423,7 @@ class AutoLoggingProcess:
 
         actual_row = row
         if btn is not None:
-            found = self._get_button_row(btn, col=9)
+            found = self._get_button_row(btn, col=10)
             if found != -1:
                 actual_row = found
                 
@@ -342,78 +482,83 @@ class AutoLoggingProcess:
 
         change_reason, is_golden = reason_dlg.get_reason_and_golden()
 
-        cursor = conn.cursor()
-        db_id = row_data.get('db_id')
-        
-        # Kiểm tra xem bản ghi đã tồn tại trong DB chưa (theo id hoặc theo image_path + camera_id)
-        existing_id = None
-        if db_id:
-            cursor.execute("SELECT id FROM auto_logging WHERE id = %s", (db_id,))
-            res = cursor.fetchone()
-            if res:
-                existing_id = res[0]
-        
-        if existing_id is None:
-            cursor.execute(
-                "SELECT id FROM auto_logging WHERE image_path = %s AND camera_id = %s LIMIT 1",
-                (image_path, camera_id)
-            )
-            res = cursor.fetchone()
-            if res:
-                existing_id = res[0]
-
         try:
-            if existing_id is not None:
-                update_sql = """
-                    UPDATE auto_logging SET
-                        folder_path = %s,
-                        join_state = %s,
-                        image_path = %s,
-                        description_image = %s,
-                        select_camera = %s,
-                        select_model = %s,
-                        register = %s,
-                        value_on = %s,
-                        value_off = %s,
-                        camera_id = %s
-                    WHERE id = %s
-                """
-                cursor.execute(update_sql, (
-                    row_data['folder_path'],
-                    row_data['join_state'],
-                    row_data['image_path'],
-                    row_data['description_image'],
-                    row_data['select_camera'],
-                    row_data['select_model'],
-                    row_data['register'],
-                    row_data['value_on'],
-                    row_data['value_off'],
-                    camera_id,
-                    existing_id
-                ))
-                final_id = existing_id
-            else:
-                insert_sql = """
-                    INSERT INTO auto_logging (
-                        folder_path, join_state, image_path, description_image,
-                        select_camera, select_model, register, value_on, value_off, camera_id
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """
-                cursor.execute(insert_sql, (
-                    row_data['folder_path'],
-                    row_data['join_state'],
-                    row_data['image_path'],
-                    row_data['description_image'],
-                    row_data['select_camera'],
-                    row_data['select_model'],
-                    row_data['register'],
-                    row_data['value_on'],
-                    row_data['value_off'],
-                    camera_id
-                ))
-                final_id = cursor.lastrowid
+            with _db_lock:
+                cursor = conn.cursor()
+                self._ensure_auto_logging_select_shot_column(cursor, conn)
+                db_id = row_data.get('db_id')
                 
-            conn.commit()
+                # Kiểm tra xem bản ghi đã tồn tại trong DB chưa (theo id hoặc theo image_path + camera_id)
+                existing_id = None
+                if db_id:
+                    cursor.execute("SELECT id FROM auto_logging WHERE id = %s", (db_id,))
+                    res = cursor.fetchone()
+                    if res:
+                        existing_id = res[0]
+                
+                if existing_id is None:
+                    cursor.execute(
+                        "SELECT id FROM auto_logging WHERE image_path = %s AND camera_id = %s LIMIT 1",
+                        (image_path, camera_id)
+                    )
+                    res = cursor.fetchone()
+                    if res:
+                        existing_id = res[0]
+
+                if existing_id is not None:
+                    update_sql = """
+                        UPDATE auto_logging SET
+                            folder_path = %s,
+                            join_state = %s,
+                            image_path = %s,
+                            description_image = %s,
+                            select_camera = %s,
+                            select_model = %s,
+                            select_shot = %s,
+                            register = %s,
+                            value_on = %s,
+                            value_off = %s,
+                            camera_id = %s
+                        WHERE id = %s
+                    """
+                    cursor.execute(update_sql, (
+                        row_data['folder_path'],
+                        row_data['join_state'],
+                        row_data['image_path'],
+                        row_data['description_image'],
+                        row_data['select_camera'],
+                        row_data['select_model'],
+                        row_data.get('select_shot') or 'None',
+                        row_data['register'],
+                        row_data['value_on'],
+                        row_data['value_off'],
+                        camera_id,
+                        existing_id
+                    ))
+                    final_id = existing_id
+                else:
+                    insert_sql = """
+                        INSERT INTO auto_logging (
+                            folder_path, join_state, image_path, description_image,
+                            select_camera, select_model, select_shot, register, value_on, value_off, camera_id
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """
+                    cursor.execute(insert_sql, (
+                        row_data['folder_path'],
+                        row_data['join_state'],
+                        row_data['image_path'],
+                        row_data['description_image'],
+                        row_data['select_camera'],
+                        row_data['select_model'],
+                        row_data.get('select_shot') or 'None',
+                        row_data['register'],
+                        row_data['value_on'],
+                        row_data['value_off'],
+                        camera_id
+                    ))
+                    final_id = cursor.lastrowid
+                    
+                conn.commit()
             
             # Cập nhật ID vào UserRole của ô image_path trong bảng
             shot_item = self.ui_logging.tableWidget.item(actual_row, 1)
@@ -497,25 +642,28 @@ class AutoLoggingProcess:
             combo_key = QtWidgets.QComboBox()
             combo_key.addItems(list(total_model))
             self.ui_logging.tableWidget.setCellWidget(row, 4, combo_key)
+
+            combo_shot = self._create_shot_combo(combo_cam, "None")
+            self.ui_logging.tableWidget.setCellWidget(row, 5, combo_shot)
             
-            detect_button = self._create_detect_button(file_path, combo_cam, combo_key)
-            self.ui_logging.tableWidget.setCellWidget(row, 5, detect_button)
+            detect_button = self._create_detect_button(file_path, combo_cam, combo_key, combo_shot)
+            self.ui_logging.tableWidget.setCellWidget(row, 6, detect_button)
             
             from PyQt5.QtCore import Qt
-            item_col6 = QTableWidgetItem("")
-            item_col6.setTextAlignment(Qt.AlignCenter)
-            self.ui_logging.tableWidget.setItem(row, 6, item_col6)
-            
             item_col7 = QTableWidgetItem("")
             item_col7.setTextAlignment(Qt.AlignCenter)
             self.ui_logging.tableWidget.setItem(row, 7, item_col7)
-
+            
             item_col8 = QTableWidgetItem("")
             item_col8.setTextAlignment(Qt.AlignCenter)
             self.ui_logging.tableWidget.setItem(row, 8, item_col8)
 
+            item_col9 = QTableWidgetItem("")
+            item_col9.setTextAlignment(Qt.AlignCenter)
+            self.ui_logging.tableWidget.setItem(row, 9, item_col9)
+
             save_button = self._create_save_button(row, file_path)
-            self.ui_logging.tableWidget.setCellWidget(row, 9, save_button)
+            self.ui_logging.tableWidget.setCellWidget(row, 10, save_button)
 
         self._adjust_table_columns()
 
@@ -613,47 +761,51 @@ class AutoLoggingProcess:
   
         if list_insert:
             try:
-                cursor.execute(
-                    f"DELETE FROM auto_logging WHERE camera_id = %s",
-                    (camera_id,),
-                )
+                with _db_lock:
+                    self._ensure_auto_logging_select_shot_column(cursor, connection)
+                    cursor.execute(
+                        f"DELETE FROM auto_logging WHERE camera_id = %s",
+                        (camera_id,),
+                    )
 
-                query = """
-                    INSERT INTO auto_logging (
-                        folder_path, join_state, image_path, description_image, 
-                        select_camera, select_model, register, value_on, value_off, camera_id
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """
-                
-                for idx, item in enumerate(list_insert):
-                    join_state = 1 if item.get(0) else 0
-                    image_path = str(item.get(1, ""))
-                    description_image = str(item.get(2, ""))
-                    select_camera = str(item.get(3, ""))
-                    select_model = str(item.get(4, ""))
-                    register_val = str(item.get(6, ""))
-                    value_on_val = str(item.get(7, ""))
-                    value_off_val = str(item.get(8, ""))
+                    query = """
+                        INSERT INTO auto_logging (
+                            folder_path, join_state, image_path, description_image, 
+                            select_camera, select_model, select_shot, register, value_on, value_off, camera_id
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """
                     
-                    cursor.execute(query, (
-                        folder_path, 
-                        join_state, 
-                        image_path, 
-                        description_image, 
-                        select_camera, 
-                        select_model, 
-                        register_val, 
-                        value_on_val, 
-                        value_off_val, 
-                        camera_id
-                    ))
-                    new_id = cursor.lastrowid
-                    if idx < self.ui_logging.tableWidget.rowCount():
-                        t_item = self.ui_logging.tableWidget.item(idx, 1)
-                        if t_item:
-                            t_item.setData(Qt.UserRole, new_id)
-                    
-                connection.commit()
+                    for idx, item in enumerate(list_insert):
+                        join_state = 1 if item.get(0) else 0
+                        image_path = str(item.get(1, ""))
+                        description_image = str(item.get(2, ""))
+                        select_camera = str(item.get(3, ""))
+                        select_model = str(item.get(4, ""))
+                        select_shot = str(item.get(5) or "None").strip() or "None"
+                        register_val = str(item.get(7, ""))
+                        value_on_val = str(item.get(8, ""))
+                        value_off_val = str(item.get(9, ""))
+                        
+                        cursor.execute(query, (
+                            folder_path, 
+                            join_state, 
+                            image_path, 
+                            description_image, 
+                            select_camera, 
+                            select_model, 
+                            select_shot,
+                            register_val, 
+                            value_on_val, 
+                            value_off_val, 
+                            camera_id
+                        ))
+                        new_id = cursor.lastrowid
+                        if idx < self.ui_logging.tableWidget.rowCount():
+                            t_item = self.ui_logging.tableWidget.item(idx, 1)
+                            if t_item:
+                                t_item.setData(Qt.UserRole, new_id)
+                        
+                    connection.commit()
 
                 try:
                     conn_raw = getattr(connection, 'connection', connection)
@@ -720,16 +872,30 @@ class AutoLoggingProcess:
         from PyQt5.QtCore import Qt
         from PyQt5.QtWidgets import QTableWidgetItem, QCheckBox, QComboBox, QPushButton
         
-        cursor = connection.cursor()
-        cursor.execute(
-            """
-            SELECT id, folder_path, join_state, image_path, description_image,
-                   select_camera, select_model, register, value_on, value_off, camera_id
-            FROM auto_logging WHERE camera_id = %s
-            """,
-            (camera_id,),
-        )
-        result = cursor.fetchall()
+        with _db_lock:
+            cursor = connection.cursor()
+            self._ensure_auto_logging_select_shot_column(cursor, connection)
+            has_select_shot = True
+            try:
+                cursor.execute(
+                    """
+                    SELECT id, folder_path, join_state, image_path, description_image,
+                           select_camera, select_model, select_shot, register, value_on, value_off, camera_id
+                    FROM auto_logging WHERE camera_id = %s
+                    """,
+                    (camera_id,),
+                )
+            except Exception:
+                has_select_shot = False
+                cursor.execute(
+                    """
+                    SELECT id, folder_path, join_state, image_path, description_image,
+                           select_camera, select_model, register, value_on, value_off, camera_id
+                    FROM auto_logging WHERE camera_id = %s
+                    """,
+                    (camera_id,),
+                )
+            result = cursor.fetchall()
         
         if not result:
             print("Không có dữ liệu trong DB để load.")
@@ -753,17 +919,24 @@ class AutoLoggingProcess:
         
         for row, row_data in enumerate(result):
             # Mapping cột trong DB (dựa theo thứ tự SELECT):
-            # 0: id, 1: folder_path, 2: join_state, 3: image_path, 4: description_image
-            # 5: select_camera, 6: select_model, 7: register, 8: value_on, 9: value_off, 10: camera_id
-            
+            # Có select_shot:    0:id, 1:folder_path, 2:join_state, 3:image_path, 4:description_image,
+            #                    5:select_camera, 6:select_model, 7:select_shot, 8:register, 9:value_on, 10:value_off, 11:camera_id
+            # Không select_shot: 0:id .. 6:select_model, 7:register, 8:value_on, 9:value_off, 10:camera_id
             join_val = row_data[2]
             image_path_val = str(row_data[3])
             desc_val = str(row_data[4])
             camera_val = str(row_data[5])
             model_val = str(row_data[6])
-            register_val = str(row_data[7])
-            value_on_val = str(row_data[8])
-            value_off_val = str(row_data[9])
+            if has_select_shot:
+                shot_val = str(row_data[7] or "None").strip() or "None"
+                register_val = str(row_data[8])
+                value_on_val = str(row_data[9])
+                value_off_val = str(row_data[10])
+            else:
+                shot_val = "None"
+                register_val = str(row_data[7])
+                value_on_val = str(row_data[8])
+                value_off_val = str(row_data[9])
             
             # Cột 0: Join State (QCheckBox nằm giữa)
             from PyQt5.QtWidgets import QWidget, QHBoxLayout
@@ -810,36 +983,41 @@ class AutoLoggingProcess:
             else:
                 combo_key.addItem(model_val)
             self.ui_logging.tableWidget.setCellWidget(row, 4, combo_key)
+
+            # Cột 5: Select Shot (QComboBox [None | Shot 1 | ...])
+            combo_shot = self._create_shot_combo(combo_cam, shot_val)
+            self.ui_logging.tableWidget.setCellWidget(row, 5, combo_shot)
             
-            # Cột 5: View Detection (QPushButton)
-            detect_button = self._create_detect_button(image_path_val, combo_cam, combo_key)
-            self.ui_logging.tableWidget.setCellWidget(row, 5, detect_button)
+            # Cột 6: View Detection (QPushButton)
+            detect_button = self._create_detect_button(image_path_val, combo_cam, combo_key, combo_shot)
+            self.ui_logging.tableWidget.setCellWidget(row, 6, detect_button)
             
-            # Cột 6: Register (Căn giữa)
-            item_col6 = QTableWidgetItem(register_val)
-            item_col6.setTextAlignment(Qt.AlignCenter)
-            self.ui_logging.tableWidget.setItem(row, 6, item_col6)
-            
-            # Cột 7: Value ON (Căn giữa)
-            item_col7 = QTableWidgetItem(value_on_val)
+            # Cột 7: Register (Căn giữa)
+            item_col7 = QTableWidgetItem(register_val)
             item_col7.setTextAlignment(Qt.AlignCenter)
             self.ui_logging.tableWidget.setItem(row, 7, item_col7)
             
-            # Cột 8: Value OFF (Căn giữa)
-            item_col8 = QTableWidgetItem(value_off_val)
+            # Cột 8: Value ON (Căn giữa)
+            item_col8 = QTableWidgetItem(value_on_val)
             item_col8.setTextAlignment(Qt.AlignCenter)
             self.ui_logging.tableWidget.setItem(row, 8, item_col8)
+            
+            # Cột 9: Value OFF (Căn giữa)
+            item_col9 = QTableWidgetItem(value_off_val)
+            item_col9.setTextAlignment(Qt.AlignCenter)
+            self.ui_logging.tableWidget.setItem(row, 9, item_col9)
 
-            # Cột 9: Action (Save)
+            # Cột 10: Action (Save)
             save_button = self._create_save_button(row, image_path_val)
-            self.ui_logging.tableWidget.setCellWidget(row, 9, save_button)
+            self.ui_logging.tableWidget.setCellWidget(row, 10, save_button)
             
         self._adjust_table_columns()
         print(f"Đã load thành công {len(result)} dòng dữ liệu Logging!")
 
 
-    def on_detect_clicked(self, file_path, combo_cam, combo_key, *args):
+    def on_detect_clicked(self, file_path, combo_cam, combo_key, combo_shot=None, *args):
         self.split_key(combo_cam, combo_key)
+        selected_shot = self._parse_selected_shot(combo_shot.currentText() if combo_shot is not None else "None")
         result_image_rgb = cv2.imread(file_path)
         if result_image_rgb is None:
             _log.error("Lỗi đọc ảnh: %s", file_path)
@@ -860,7 +1038,8 @@ class AutoLoggingProcess:
         # Lấy đúng Process_Model gắn với Model đang chọn (self.pyuic.processor) để hỗ trợ trộn lẫn OBB / Bounding Box / Seg trên cùng 1 Camera
         target_proc = getattr(self.pyuic, 'processor', None) or self.process
         res_process = target_proc.process_image_func(
-            result_image_rgb, self.model_loader, self.pyuic, camera_id, self.valid_key
+            result_image_rgb, self.model_loader, self.pyuic, camera_id, self.valid_key,
+            current_count=selected_shot
         )
         if isinstance(res_process, (tuple, list)):
             result_image_rgb = res_process[0]

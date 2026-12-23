@@ -42,6 +42,9 @@ class CameraWatchdogSignals(QObject):
     camera_reconnecting = pyqtSignal(str, int)
     camera_reconnected = pyqtSignal(str, object)
 
+    # Tín hiệu cập nhật trực tiếp label trạng thái kết nối camera (label_5) trên các khung hiển thị
+    camera_status_changed = pyqtSignal(str, bool)          # camera_name, is_connected
+
 
 # ---------------------------------------------------------------------------
 # Giao diện Cảnh báo Mất kết nối Camera (Warning UI)

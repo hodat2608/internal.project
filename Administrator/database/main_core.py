@@ -349,7 +349,14 @@ class DataExport:
             
             zip_path = ""
             if is_folder:
-                zip_path = os.path.join(base_export_dir, f"VisionBackup_{timestamp}.zip")
+                import re
+                export_dt_str = datetime.datetime.now().strftime("%d-%m-%Y_%H-%M-%S")
+                if selected_dbs:
+                    raw_prefix = "_".join(str(d).strip() for d in selected_dbs if str(d).strip())
+                    line_code_prefix = re.sub(r'[<>:"/\\|?*]+', '_', raw_prefix).strip('_') or "VisionBackup"
+                else:
+                    line_code_prefix = "VisionBackup"
+                zip_path = os.path.join(base_export_dir, f"{line_code_prefix.upper()}_{export_dt_str}.vision_export.zip")
                 with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
                     # Gói SQL
                     for root, dirs, files in os.walk(target_path):
@@ -398,9 +405,10 @@ class DataExport:
 
 
 class DataImport():
-    def __init__(self,main_core_from_log, ui_data_import):
+    def __init__(self, main_core_from_log, ui_data_import, on_import_success=None):
         self.connection = main_core_from_log
         self.ui_data_import = ui_data_import
+        self.on_import_success = on_import_success
         self.import_db_map = {}
         import os
         user_dumps = os.path.join(os.path.expanduser("~"), "Documents", "dumps")
@@ -729,7 +737,10 @@ class DataImport():
 
             self.ui_data_import.progressBar.setValue(100)
             log_msg("\n==== HOÀN TẤT IMPORT DỮ LIỆU THÀNH CÔNG ====")
-            QtWidgets.QMessageBox.information(None, "Thành công", "Quá trình Import CSDL và Model Weights đã hoàn tất!")
+            if callable(self.on_import_success):
+                self.on_import_success(list(selected_dbs))
+            else:
+                QtWidgets.QMessageBox.information(None, "Thành công", "Quá trình Import CSDL và Model Weights đã hoàn tất!")
 
         except Exception as e:
             log_msg(f"\n[!] LỖI NGHIÊM TRỌNG: {e}")

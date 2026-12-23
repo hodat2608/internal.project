@@ -27,8 +27,11 @@ from module_3.task_calculator_db import (
     toggle_task_enabled,
     get_available_labels_for_camera,
     save_task_and_rules,
-    get_cycle_shots_from_shotxmodel
+    get_cycle_shots_from_shotxmodel,
+    parse_apply_shots,
+    format_apply_shots_badge,
 )
+from module_3.task_shot_scope_widget import CloneTaskToShotDialog, resolve_camera_max_shots
 from module_3.task_rule_editor_dialog import TaskRuleEditorDialog
 from module_3.task_type_selector_dialog import TaskTypeSelectorDialog
 from module_3.multishot_aggregation_dialog import MultiShotAggregationDialog
@@ -64,10 +67,11 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
         self.connection = get_raw_mysql_connection(connection) or connection
         self.cursor = get_safe_cursor(cursor, self.connection) or cursor
         self.tasks: List[Dict[str, Any]] = []
+        self._displayed_tasks: List[Dict[str, Any]] = []
 
         self.setWindowTitle(f"Quản Lý Workspace Task - {self.camera_name} [Mã Hàng: {self.item_code}]")
         self.setFont(QFont("Segoe UI", 10))
-        self.resize(1000, 600)
+        self.resize(1120, 620)
         self.setStyleSheet(TaskWorkspaceDialog_style)
 
         self.init_ui()
@@ -118,10 +122,32 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
         self.btn_clone.clicked.connect(self.clone_selected_task)
         toolbar_layout.addWidget(self.btn_clone)
 
+        self.btn_clone_shot = QtWidgets.QPushButton("🎯 Nhân Bản Sang Shot")
+        self.btn_clone_shot.setToolTip("Nhân bản Task Rule Calculator / ROI Zone hiện tại sang Shot khác")
+        self.btn_clone_shot.setStyleSheet(
+            "QPushButton { background-color: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; "
+            "border-radius: 5px; padding: 6px 10px; font-weight: 600; }"
+            "QPushButton:hover { background-color: #bae6fd; }"
+        )
+        self.btn_clone_shot.clicked.connect(self.clone_selected_task_to_shot)
+        toolbar_layout.addWidget(self.btn_clone_shot)
+
         self.btn_delete = QtWidgets.QPushButton("🗑️ Xóa Task")
         self.btn_delete.setObjectName("btnDeleteTask")
         self.btn_delete.clicked.connect(self.delete_selected_task)
         toolbar_layout.addWidget(self.btn_delete)
+
+        toolbar_layout.addSpacing(8)
+        lbl_shot_flt = QtWidgets.QLabel("🎯 Lọc Shot:")
+        lbl_shot_flt.setStyleSheet("color: #334155; font-weight: 600;")
+        toolbar_layout.addWidget(lbl_shot_flt)
+
+        self.combo_shot_filter = QtWidgets.QComboBox()
+        self.combo_shot_filter.setMinimumWidth(135)
+        self.combo_shot_filter.addItem("Tất cả", "ALL")
+        self.combo_shot_filter.addItem("Chỉ [Model]", "MODEL")
+        self.combo_shot_filter.currentIndexChanged.connect(self._render_tasks_table)
+        toolbar_layout.addWidget(self.combo_shot_filter)
 
         toolbar_layout.addStretch()
 
@@ -139,9 +165,18 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
         # Table Danh sách Tasks
         self.table_tasks = QtWidgets.QTableWidget(0, 8)
         self.table_tasks.setHorizontalHeaderLabels([
-            "ID", "Tên Task", "Loại Tác Vụ", "Số Rules", "PLC Register NG", "Khi Vi Phạm", "Kích Hoạt [✓]", "Thao Tác"
+            "ID", "Tên Task", "Loại Tác Vụ", "Số Rules", "PLC Register", "Đánh giá", "Kích Hoạt [✓]", "Thao Tác"
         ])
-        self.table_tasks.horizontalHeader().setSectionResizeMode(1, QtWidgets.QHeaderView.Stretch)
+        hdr_tasks = self.table_tasks.horizontalHeader()
+        hdr_tasks.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeToContents)
+        hdr_tasks.setSectionResizeMode(1, QtWidgets.QHeaderView.Stretch)
+        hdr_tasks.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeToContents)
+        hdr_tasks.setSectionResizeMode(3, QtWidgets.QHeaderView.ResizeToContents)
+        hdr_tasks.setSectionResizeMode(4, QtWidgets.QHeaderView.Interactive)
+        hdr_tasks.setSectionResizeMode(5, QtWidgets.QHeaderView.ResizeToContents)
+        hdr_tasks.setSectionResizeMode(6, QtWidgets.QHeaderView.ResizeToContents)
+        hdr_tasks.setSectionResizeMode(7, QtWidgets.QHeaderView.ResizeToContents)
+        self.table_tasks.setColumnWidth(4, 155)
         self.table_tasks.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.table_tasks.setAlternatingRowColors(True)
         self.table_tasks.verticalHeader().setVisible(False)
@@ -168,23 +203,79 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
         ensure_obb_task_table(self.cursor, self.connection)
         ensure_seg_task_table(self.cursor, self.connection)
         self.tasks = get_tasks_by_camera(self.cursor, self.camera_id, self.model_id)
-        
-        self.table_tasks.setRowCount(len(self.tasks))
-        active_count = 0
+        self._refresh_shot_filter_options()
+        self._render_tasks_table()
 
-        for row_idx, t in enumerate(self.tasks):
+    def _refresh_shot_filter_options(self):
+        """Cập nhật danh sách lựa chọn trong bộ lọc Shot theo số Shot của Camera và các Task hiện có."""
+        if not hasattr(self, 'combo_shot_filter'):
+            return
+        prev_data = self.combo_shot_filter.currentData() or "ALL"
+        max_s = resolve_camera_max_shots(self.cursor, self.camera_id, min_default=4)
+        for t in self.tasks:
+            ss = parse_apply_shots(t.get('apply_shots'))
+            if ss:
+                max_s = max(max_s, max(ss))
+
+        self.combo_shot_filter.blockSignals(True)
+        self.combo_shot_filter.clear()
+        self.combo_shot_filter.addItem("Tất cả", "ALL")
+        self.combo_shot_filter.addItem("Chỉ [Model]", "MODEL")
+        for s in range(1, max_s + 1):
+            self.combo_shot_filter.addItem(f"Shot {s}", f"SHOT:{s}")
+        idx = self.combo_shot_filter.findData(prev_data)
+        self.combo_shot_filter.setCurrentIndex(idx if idx >= 0 else 0)
+        self.combo_shot_filter.blockSignals(False)
+
+    def _render_tasks_table(self):
+        """Hiển thị danh sách Task lên bảng theo bộ lọc Shot hiện tại."""
+        flt = self.combo_shot_filter.currentData() if hasattr(self, 'combo_shot_filter') else "ALL"
+        displayed = []
+        for t in self.tasks:
+            t_type = t.get('task_type', 'RELATION_COORDINATE')
+            is_bbox_scoped = t_type not in ('MULTI_SHOT_AGGREGATION', 'OBB_INSPECTION', 'SEG_INSPECTION')
+            shots_set = parse_apply_shots(t.get('apply_shots')) if is_bbox_scoped else set()
+            if flt == "MODEL":
+                if is_bbox_scoped and not shots_set:
+                    displayed.append(t)
+            elif isinstance(flt, str) and flt.startswith("SHOT:"):
+                try:
+                    target_s = int(flt.split(":", 1)[1])
+                except (ValueError, TypeError):
+                    target_s = -1
+                if is_bbox_scoped and target_s in shots_set:
+                    displayed.append(t)
+            else:
+                displayed.append(t)
+
+        self._displayed_tasks = displayed
+        self.table_tasks.setRowCount(len(displayed))
+        active_count = sum(1 for t in self.tasks if t.get('enabled'))
+
+        for row_idx, t in enumerate(displayed):
             # Cột 0: ID
             item_id = QtWidgets.QTableWidgetItem(str(t['id']))
             item_id.setTextAlignment(Qt.AlignCenter)
             self.table_tasks.setItem(row_idx, 0, item_id)
 
-            # Cột 1: Tên Task
-            item_name = QtWidgets.QTableWidgetItem(t['task_name'])
-            item_name.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            # Cột 1: Tên Task kèm Badge [Model] / [Shot 1,3] cho Bounding Box (Rule Calculator & ROI Zone)
+            t_type = t.get('task_type', 'RELATION_COORDINATE')
+            if t_type not in ('MULTI_SHOT_AGGREGATION', 'OBB_INSPECTION', 'SEG_INSPECTION'):
+                badge = format_apply_shots_badge(t.get('apply_shots'))
+                display_name = f"{badge}  {t['task_name']}"
+                item_name = QtWidgets.QTableWidgetItem(display_name)
+                item_name.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                if badge != "[Model]":
+                    item_name.setForeground(QColor("#0369a1"))
+                    item_name.setToolTip(f"Chế độ Task - Shot: chỉ chạy ở {badge}")
+                else:
+                    item_name.setToolTip("Chế độ Task - Model: chạy mặc định cho toàn bộ Model")
+            else:
+                item_name = QtWidgets.QTableWidgetItem(t['task_name'])
+                item_name.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.table_tasks.setItem(row_idx, 1, item_name)
 
             # Cột 2: Loại Task
-            t_type = t.get('task_type', 'RELATION_COORDINATE')
             if t_type == 'MULTI_SHOT_AGGREGATION':
                 type_display = "🔄 Multi-Shot (Liên Model)"
             elif t_type == 'ROI_ZONE_INSPECTION':
@@ -284,8 +375,6 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
             chk_layout.setAlignment(Qt.AlignCenter)
             checkbox = QtWidgets.QCheckBox()
             checkbox.setChecked(t['enabled'])
-            if t['enabled']:
-                active_count += 1
             task_id = t['id']
             checkbox.stateChanged.connect(lambda state, tid=task_id: self.on_toggle_task(tid, state == Qt.Checked))
             chk_layout.addWidget(checkbox)
@@ -314,7 +403,16 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
 
             self.table_tasks.setCellWidget(row_idx, 7, action_widget)
 
-        self.lbl_task_stats.setText(f"Tổng số: <b>{len(self.tasks)}</b> tasks | Đang kích hoạt: <font color='#16a34a'><b>{active_count}</b></font>")
+        if len(displayed) != len(self.tasks):
+            self.lbl_task_stats.setText(
+                f"Hiển thị: <b>{len(displayed)}/{len(self.tasks)}</b> tasks | "
+                f"Đang kích hoạt: <font color='#16a34a'><b>{active_count}</b></font>"
+            )
+        else:
+            self.lbl_task_stats.setText(
+                f"Tổng số: <b>{len(self.tasks)}</b> tasks | "
+                f"Đang kích hoạt: <font color='#16a34a'><b>{active_count}</b></font>"
+            )
 
     def on_toggle_task(self, task_id: int, enabled: bool):
         toggle_task_enabled(self.cursor, self.connection, task_id, enabled)
@@ -549,8 +647,8 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
 
     def edit_selected_task(self):
         row = self.table_tasks.currentRow()
-        if 0 <= row < len(self.tasks):
-            self.edit_task_by_id(self.tasks[row]['id'])
+        if 0 <= row < len(self._displayed_tasks):
+            self.edit_task_by_id(self._displayed_tasks[row]['id'])
 
     def edit_task_by_id(self, task_id: int):
         task_info = get_task_by_id(self.cursor, task_id)
@@ -649,10 +747,30 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
             if dlg.exec_() == QtWidgets.QDialog.Accepted:
                 self.load_tasks()
 
+    def _sync_cloned_task_to_ram(self, saved_id: int, clone_data: Dict[str, Any], extra_key: Optional[str] = None, extra_val: Any = None):
+        """Đồng bộ Task vừa nhân bản vào Process_Model.dict_active_tasks trên RAM."""
+        try:
+            from module_3.handle_option_models import Process_Model
+            cam_str = str(self.camera_id).lower().replace("camera-", "").replace("built-in-", "").strip()
+            mod_str = str(self.model_id).lower().replace("model-", "").replace("model", "").strip()
+            if hasattr(Process_Model, 'dict_active_tasks') and isinstance(Process_Model.dict_active_tasks, dict):
+                for km, tlist in Process_Model.dict_active_tasks.items():
+                    if isinstance(km, (tuple, list)) and len(km) >= 2:
+                        c_k = str(km[0]).lower().replace("camera-", "").replace("built-in-", "").strip()
+                        m_k = str(km[1]).lower().replace("model-", "").replace("model", "").strip()
+                        if c_k == cam_str and m_k == mod_str and isinstance(tlist, list):
+                            new_t = dict(clone_data)
+                            new_t['id'] = saved_id
+                            if extra_key is not None:
+                                new_t[extra_key] = extra_val
+                            tlist.append(new_t)
+        except Exception:
+            pass
+
     def clone_selected_task(self):
         row = self.table_tasks.currentRow()
-        if 0 <= row < len(self.tasks):
-            original = self.tasks[row]
+        if 0 <= row < len(self._displayed_tasks):
+            original = self._displayed_tasks[row]
             task_id = original['id']
             t_type = original.get('task_type', 'RELATION_COORDINATE')
 
@@ -661,30 +779,93 @@ class TaskWorkspaceDialog(QtWidgets.QDialog):
             clone_data['model_id'] = self.model_id
             clone_data['task_name'] = f"{original['task_name']} (Bản sao)"
 
+            extra_key, extra_val = None, None
             if t_type == 'OBB_INSPECTION':
                 rule = original.get('obb_rule') or get_obb_rule(self.cursor, task_id) or default_obb_rule_data()
                 saved_id = save_obb_task_and_rule(self.cursor, self.connection, clone_data, rule)
+                extra_key, extra_val = 'obb_rule', rule
             elif t_type == 'SEG_INSPECTION':
                 rule = original.get('seg_rule') or get_seg_rule(self.cursor, task_id) or default_seg_rule_data()
                 saved_id = save_seg_task_and_rule(self.cursor, self.connection, clone_data, rule)
+                extra_key, extra_val = 'seg_rule', rule
             elif t_type == 'ROI_ZONE_INSPECTION':
                 rule = original.get('roi_rule') or get_roi_rule(self.cursor, task_id) or {}
                 saved_id = save_roi_task_and_rule(self.cursor, self.connection, clone_data, rule)
+                extra_key, extra_val = 'roi_rule', rule
             elif t_type == 'MULTI_SHOT_AGGREGATION':
                 rule = original.get('multishot_rule') or get_multishot_rule(self.cursor, task_id) or {}
                 saved_id = save_multishot_task_and_rule(self.cursor, self.connection, clone_data, rule)
+                extra_key, extra_val = 'multishot_rule', rule
             else:
                 rules = get_task_rules(self.cursor, task_id)
                 saved_id = save_task_and_rules(self.cursor, self.connection, clone_data, rules)
+                extra_key, extra_val = 'rules', rules
 
             if saved_id:
+                self._sync_cloned_task_to_ram(saved_id, clone_data, extra_key, extra_val)
                 QtWidgets.QMessageBox.information(self, "Nhân Bản Thành Công", f"Đã nhân bản Task mới: '{clone_data['task_name']}' (ID: {saved_id})")
                 self.load_tasks()
 
+    def clone_selected_task_to_shot(self):
+        """Nhân bản nhanh Task Rule Calculator hoặc ROI Zone sang một/nhiều Shot khác."""
+        row = self.table_tasks.currentRow()
+        if not (0 <= row < len(self._displayed_tasks)):
+            QtWidgets.QMessageBox.information(self, "Chưa chọn Task", "Vui lòng chọn 1 Task trong bảng để nhân bản sang Shot khác.")
+            return
+
+        original = self._displayed_tasks[row]
+        task_id = original['id']
+        t_type = original.get('task_type', 'RELATION_COORDINATE')
+        if t_type in ('MULTI_SHOT_AGGREGATION', 'OBB_INSPECTION', 'SEG_INSPECTION'):
+            QtWidgets.QMessageBox.information(
+                self,
+                "Không áp dụng cho loại Task này",
+                "Tính năng 'Nhân Bản Sang Shot' áp dụng cho Task Rule Calculator và ROI Zone (Bounding Box).\n"
+                "Đối với loại Task này, vui lòng dùng nút '📋 Nhân Bản'."
+            )
+            return
+
+        max_s = resolve_camera_max_shots(self.cursor, self.camera_id, min_default=4)
+        dlg = CloneTaskToShotDialog(
+            original_name=original.get('task_name', 'Task'),
+            max_shots=max_s,
+            current_apply_shots=original.get('apply_shots', ''),
+            parent=self,
+        )
+        if dlg.exec_() != QtWidgets.QDialog.Accepted:
+            return
+
+        clone_data = dict(original)
+        clone_data['id'] = None
+        clone_data['model_id'] = self.model_id
+        clone_data['task_name'] = dlg.result_name
+        clone_data['apply_shots'] = dlg.result_apply_shots
+
+        if t_type == 'ROI_ZONE_INSPECTION':
+            import copy
+            rule = copy.deepcopy(original.get('roi_rule') or get_roi_rule(self.cursor, task_id) or {})
+            saved_id = save_roi_task_and_rule(self.cursor, self.connection, clone_data, rule)
+            extra_key, extra_val = 'roi_rule', rule
+        else:
+            import copy
+            rules = copy.deepcopy(get_task_rules(self.cursor, task_id))
+            saved_id = save_task_and_rules(self.cursor, self.connection, clone_data, rules)
+            extra_key, extra_val = 'rules', rules
+
+        if saved_id:
+            self._sync_cloned_task_to_ram(saved_id, clone_data, extra_key, extra_val)
+            badge = format_apply_shots_badge(clone_data['apply_shots'])
+            QtWidgets.QMessageBox.information(
+                self,
+                "Nhân Bản Thành Công",
+                f"Đã nhân bản Task mới: '{clone_data['task_name']}' {badge} (ID: {saved_id})"
+            )
+            self.load_tasks()
+
     def delete_selected_task(self):
         row = self.table_tasks.currentRow()
-        if 0 <= row < len(self.tasks):
-            t = self.tasks[row]
+        if 0 <= row < len(self._displayed_tasks):
+            t = self._displayed_tasks[row]
             self.delete_task_by_id(t['id'], t['task_name'])
 
     def open_config_history(self):

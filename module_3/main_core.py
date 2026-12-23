@@ -3032,9 +3032,9 @@ class PLCHandler:
             if container is not None:
                 chk = container.findChild(QCheckBox)
                 if chk and chk.isChecked():
-                    reg_item = table_logging.item(row, 6)
-                    val_on_item = table_logging.item(row, 7)
-                    val_off_item = table_logging.item(row, 8)
+                    reg_item = table_logging.item(row, 7)
+                    val_on_item = table_logging.item(row, 8)
+                    val_off_item = table_logging.item(row, 9)
                     path_item = table_logging.item(row, 1)
                     desc_item = table_logging.item(row, 2)
                     
@@ -3046,9 +3046,11 @@ class PLCHandler:
                     
                     cam_combo = table_logging.cellWidget(row, 3)
                     model_combo = table_logging.cellWidget(row, 4)
+                    shot_combo = table_logging.cellWidget(row, 5)
                     
                     sel_cam = cam_combo.currentText() if cam_combo else ""
                     sel_model = model_combo.currentText() if model_combo else ""
+                    sel_shot = shot_combo.currentText().strip() if shot_combo else "None"
 
                     if register:
                         self.register_table_logging.setdefault(register, []).append({
@@ -3056,6 +3058,7 @@ class PLCHandler:
                             'description': desc,
                             'selected_camera': sel_cam,
                             'selected_model': sel_model,
+                            'selected_shot': sel_shot,
                             'value_on': val_on,
                             'value_off': val_off,
                             'values': values,
@@ -3132,13 +3135,28 @@ class PLCHandler:
                         _log.error('[%s] model_loader is None for key_model=%s', key, key_model)
                         continue
 
-                    current_count = self.counter_shot(key, automation_ui)
-                    try:
-                        current_count = int(current_count)
-                    except (ValueError, TypeError):
-                        current_count = 1
+                    # Nếu cột Select Shot chỉ định cụ thể (Shot 1..N) -> ưu tiên lấy shot đó;
+                    # nếu để None -> đếm theo counter_shot của hệ thống như cũ.
+                    sel_shot_raw = str(data_info.get('selected_shot') or 'None').strip()
+                    explicit_shot = None
+                    if sel_shot_raw and sel_shot_raw.lower() != 'none':
+                        import re as _re_shot
+                        _m_digits = _re_shot.findall(r'\d+', sel_shot_raw)
+                        if _m_digits:
+                            _v_shot = int(_m_digits[0])
+                            if _v_shot >= 1:
+                                explicit_shot = _v_shot
 
-                    _log.info('[%s] Auto logging current count for: %s', key, current_count)
+                    if explicit_shot is not None:
+                        current_count = explicit_shot
+                        _log.info('[%s] Auto logging using explicit Select Shot: %s', key, current_count)
+                    else:
+                        current_count = self.counter_shot(key, automation_ui)
+                        try:
+                            current_count = int(current_count)
+                        except (ValueError, TypeError):
+                            current_count = 1
+                        _log.info('[%s] Auto logging current count for: %s', key, current_count)
 
                     shot_cfg_rows = self._extract_shot_cfg_rows(pyuic, key_model)
                     is_cycle_frame = automation_ui.radioButton_cycle_frame.isChecked() if (automation_ui and hasattr(automation_ui, 'radioButton_cycle_frame')) else False
@@ -3756,6 +3774,8 @@ class CameraTabManager:
         self.camera_signals.camera_lost.connect(self._on_camera_connection_lost)
         self.camera_signals.reconnect_attempt.connect(self._on_camera_reconnect_attempt)
         self.camera_signals.camera_restored.connect(self._on_camera_connection_restored)
+        self.camera_signals.camera_status_changed.connect(self._on_camera_status_label_updated)
+        self._camera_conn_status = {}  # {normalized_camera_name: bool} lưu trạng thái kết nối để đồng bộ cả khi đổi Layout
         self.all_device_tabs = []
         self.all_mirror_tabs = []
         self.all_auto_log_tabs = []
@@ -3926,10 +3946,14 @@ class CameraTabManager:
             self.dict_camera_ui[camera_id] = ui_child
 
         ui_child = self.dict_camera_ui[camera_id]
+        norm_cid = self._normalize_cam_status_key(camera_id)
+        if hasattr(ui_child, 'label_5') and norm_cid in getattr(self, '_camera_conn_status', {}):
+            self._apply_camera_status_to_label(ui_child.label_5, self._camera_conn_status[norm_cid])
         self.dict_child[(f'camera-{camera_id}', f'model-{model_id}')] = {
             'ldi': ui_child.label_display_image,
             'ldr': ui_child.label_display_okng,
-            'ldt': ui_child.label_display_time
+            'ldt': ui_child.label_display_time,
+            'ldc': getattr(ui_child, 'label_5', None)
         }
         
     def _get_ui_hud_mode(self) -> str:
@@ -4009,10 +4033,14 @@ class CameraTabManager:
 
         self.ui_child.label_4.setText(f"CAMERA [{camera_id}] 🔗 MODEL [{model_id}]")
         self.ui_child.label_4.setStyleSheet(self.get_camera_label_style(camera_id))
+        norm_cid = self._normalize_cam_status_key(camera_id)
+        if hasattr(self.ui_child, 'label_5') and norm_cid in getattr(self, '_camera_conn_status', {}):
+            self._apply_camera_status_to_label(self.ui_child.label_5, self._camera_conn_status[norm_cid])
         self.dict_child[(f'camera-{camera_id}', f'model-{model_id}')] = {
             'ldi': self.ui_child.label_display_image,
             'ldr': self.ui_child.label_display_okng,
-            'ldt': self.ui_child.label_display_time
+            'ldt': self.ui_child.label_display_time,
+            'ldc': getattr(self.ui_child, 'label_5', None)
         }
     
         self.child_frame = self.ui_child.frame
@@ -4861,8 +4889,94 @@ class CameraTabManager:
             self.camera_watchdog = None
             _log.info("[CameraTabManager] Camera Watchdog Thread đã dừng.")
 
+    @staticmethod
+    def _normalize_cam_status_key(camera_name: str) -> str:
+        """Chuẩn hóa tên camera về dạng ngắn gọn (VD: 'built-in-camera-1' / 'camera-1' / '1' -> '1')."""
+        return (
+            str(camera_name or '')
+            .replace('built-in-camera-', '')
+            .replace('built-in-', '')
+            .replace('camera-', '')
+            .strip()
+        )
+
+    @staticmethod
+    def _apply_camera_status_to_label(lbl, is_connected: bool):
+        """Cập nhật text và màu sắc trực quan lên label_5 (🟢reConnected / 🔴 Disconnect)."""
+        if lbl is None:
+            return
+        try:
+            if is_connected:
+                lbl.setText("🟢 reConnected")
+                lbl.setStyleSheet(
+                    "QLabel { background-color:#e8f5e9; border:1px solid #2e7d32; "
+                    "border-radius:4px; color:#1b5e20; font-weight:bold; }"
+                )
+            else:
+                lbl.setText("⚠️ Disconnect")
+                lbl.setStyleSheet(
+                    "QLabel { background-color:#ffebee; border:1px solid #c62828; "
+                    "border-radius:4px; color:#b71c1c; font-weight:bold; }"
+                )
+        except RuntimeError:
+            pass
+
+    def update_camera_connection_label(self, camera_name: str, is_connected: bool):
+        """
+        Thread-safe: lưu trạng thái kết nối camera và phát tín hiệu cập nhật label_5 lên toàn bộ
+        khung display tương ứng (cả Layout Camera lẫn Layout Models).
+        """
+        norm_cam = self._normalize_cam_status_key(camera_name)
+        if not norm_cam:
+            return
+        if not hasattr(self, '_camera_conn_status') or not isinstance(self._camera_conn_status, dict):
+            self._camera_conn_status = {}
+        self._camera_conn_status[norm_cam] = bool(is_connected)
+        try:
+            if hasattr(self, 'camera_signals') and hasattr(self.camera_signals, 'camera_status_changed'):
+                self.camera_signals.camera_status_changed.emit(norm_cam, bool(is_connected))
+            else:
+                self._on_camera_status_label_updated(norm_cam, bool(is_connected))
+        except Exception as e:
+            _log.debug("update_camera_connection_label error for %s: %s", norm_cam, e)
+
+    def _on_camera_status_label_updated(self, camera_name: str, is_connected: bool):
+        """
+        Slot chạy trên Main GUI Thread: cập nhật đồng bộ label_5 của camera_name trên:
+          - Layout Camera: khung display đại diện của camera đó.
+          - Layout Models: toàn bộ các khung display của mọi model thuộc camera đó.
+        """
+        try:
+            norm_target = self._normalize_cam_status_key(camera_name)
+            if not norm_target:
+                return
+            if not hasattr(self, '_camera_conn_status') or not isinstance(self._camera_conn_status, dict):
+                self._camera_conn_status = {}
+            self._camera_conn_status[norm_target] = bool(is_connected)
+
+            updated_ids = set()
+
+            # 1. Cập nhật tất cả khung trong dict_child thuộc camera_name (bao trọn cả Layout Camera & Layout Models)
+            for (cam_key, _mod_key), widgets in list(getattr(self, 'dict_child', {}).items()):
+                if self._normalize_cam_status_key(cam_key) == norm_target and isinstance(widgets, dict):
+                    lbl = widgets.get('ldc')
+                    if lbl is not None and id(lbl) not in updated_ids:
+                        self._apply_camera_status_to_label(lbl, bool(is_connected))
+                        updated_ids.add(id(lbl))
+
+            # 2. Fallback cho dict_camera_ui (Layout Camera) phòng trường hợp chưa có model trong dict_child
+            for cam_key, ui_child in list(getattr(self, 'dict_camera_ui', {}).items()):
+                if self._normalize_cam_status_key(cam_key) == norm_target and ui_child is not None:
+                    lbl = getattr(ui_child, 'label_5', None)
+                    if lbl is not None and id(lbl) not in updated_ids:
+                        self._apply_camera_status_to_label(lbl, bool(is_connected))
+                        updated_ids.add(id(lbl))
+        except Exception as e:
+            _log.debug("Error in _on_camera_status_label_updated for %s: %s", camera_name, e)
+
     def notify_camera_disconnect(self, camera_name: str):
         """Thông báo mất kết nối tới Camera Watchdog để kích hoạt reconnect ngay."""
+        self.update_camera_connection_label(camera_name, False)
         if hasattr(self, 'camera_watchdog') and self.camera_watchdog and self.camera_watchdog.isRunning():
             self.camera_watchdog.notify_camera_disconnected(camera_name)
         else:
@@ -4879,6 +4993,7 @@ class CameraTabManager:
 
     def notify_camera_connect(self, camera_name: str):
         """Thông báo camera đã kết nối bình thường."""
+        self.update_camera_connection_label(camera_name, True)
         if not hasattr(self, '_initial_connected_cams'):
             self._initial_connected_cams = set()
         self._initial_connected_cams.add(str(camera_name))
@@ -4888,6 +5003,7 @@ class CameraTabManager:
     def _on_camera_connection_lost(self, camera_name: str, device_type: str, identifier: str, conn_mode: str, attempts: int):
         """Slot xử lý khi mất kết nối Camera: hiển thị UI cảnh báo đẹp mắt, chỉ rõ camera nào bị lỗi."""
         try:
+            self._on_camera_status_label_updated(camera_name, False)
             if self._camera_success_banner and self._camera_success_banner.isVisible():
                 self._camera_success_banner.close()
             if self._camera_alert_overlay is None:
@@ -4901,6 +5017,7 @@ class CameraTabManager:
     def _on_camera_reconnect_attempt(self, camera_name: str, attempts: int):
         """Slot cập nhật số lần thử kết nối lại trên UI cảnh báo."""
         try:
+            self._on_camera_status_label_updated(camera_name, False)
             if self._camera_alert_overlay is None:
                 from module_3.camera_alert_ui import CameraAlertOverlay
                 self._camera_alert_overlay = CameraAlertOverlay()
@@ -4924,6 +5041,7 @@ class CameraTabManager:
     def _on_camera_connection_restored(self, camera_name: str, device_type: str, identifier: str, conn_mode: str):
         """Slot xử lý khi khôi phục kết nối thành công: ẩn cảnh báo, hiển thị banner thành công 5s."""
         try:
+            self._on_camera_status_label_updated(camera_name, True)
             if self._camera_alert_overlay:
                 has_remaining = self._camera_alert_overlay.remove_camera(camera_name)
                 if not has_remaining:

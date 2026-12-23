@@ -1,0 +1,31 @@
+{
+  "enabled": true,
+  "check_interval_sec": 30,
+  "snooze_minutes": 15,
+  "drives": {
+    "C:\\": {
+      "enabled": false,
+      "mode": "used_gb",
+      "threshold": 70.0,
+      "label": ""
+    },
+    "D:\\": {
+      "enabled": false,
+      "mode": "used_gb",
+      "threshold": 372.6,
+      "label": ""
+    },
+    "E:\\": {
+      "enabled": false,
+      "mode": "used_gb",
+      "threshold": 7446.5,
+      "label": ""
+    },
+    "F:\\": {
+      "enabled": false,
+      "mode": "used_gb",
+      "threshold": 1490.4,
+      "label": ""
+    }
+  }
+}

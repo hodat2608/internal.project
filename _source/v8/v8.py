@@ -18,6 +18,7 @@ from collections import Counter
 from module_3.multishot_aggregation_engine import is_label_managed_by_multishot
 from module_3.multishot_aggregation_engine import evaluate_multishot_tasks
 from module_3.roi_zone_engine import evaluate_roi_zone_tasks, apply_roi_spatial_filter, is_label_managed_by_roi_presence
+from module_3.task_calculator_db import filter_tasks_for_shot
 _log = _get_logger('source.v8')
 
 
@@ -185,6 +186,9 @@ class v8s(v5s):
                             break
         elif isinstance(active_tasks_dict, list):
             tasks_for_model = active_tasks_dict
+
+        # Lọc các Task theo phạm vi Shot (Task ▶◀ Shot); các Task mặc định (Task ▶◀ Model) giữ nguyên 100%
+        tasks_for_model = filter_tasks_for_shot(tasks_for_model, kwargs.get('current_count'))
 
         # Áp dụng bộ lọc không gian ROI (EXCLUSION / INSPECTION / PRESENCE) trước khi phán định nhãn
         img_h, img_w = image.shape[:2]
